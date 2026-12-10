@@ -88,7 +88,7 @@ export function PageShell({
 
       <section className="os-content-width px-4 py-6 sm:px-6 lg:px-8">
         <div className="grid gap-6 lg:grid-cols-[248px_minmax(0,1fr)]">
-          <aside className="hidden lg:block">
+          <aside className="hidden self-start lg:sticky lg:top-[76px] lg:block lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto">
             <div className="os-card p-3">
               <SidebarNav />
             </div>
