@@ -14,6 +14,7 @@ import { Breadcrumb } from "@/components/os/ui/breadcrumb";
 import { EmptyState } from "@/components/os/ui/empty-state";
 import { AppBadge } from "@/components/os/ui/app-badge";
 import { AppButton } from "@/components/os/ui/app-button";
+import { HorizontalScrollArea } from "@/components/os/ui/horizontal-scroll-area";
 import { AppCard } from "@/components/os/ui/app-card";
 import { AppInput } from "@/components/os/ui/app-input";
 import { AppSelect } from "@/components/os/ui/app-select";
@@ -38,12 +39,13 @@ export default function CreatorCrmPage() {
   const { pick } = useLanguage();
   const os = useOS();
   const auth = useSupabaseAuth();
-  const crm = useCreatorCrmSupabase();
-
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<50 | 100>(50);
   const [profileUrl, setProfileUrl] = useState("");
   const [queryString, setQueryString] = useState("");
+  const [deleteError, setDeleteError] = useState("");
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -55,33 +57,12 @@ export default function CreatorCrmPage() {
     return new URLSearchParams(queryString).get("country")?.trim().toLowerCase() ?? "";
   }, [queryString]);
 
-  const savedCreators = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
-    return crm.creators.filter((creator) => {
-      const creatorCountry = creator.country.trim().toLowerCase();
-      const matchKeyword =
-        !keyword ||
-        [
-          creator.creatorName,
-          creator.platform,
-          creator.country,
-          creator.niche,
-          creator.followers,
-          creator.email,
-          creator.notes,
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(keyword);
-      const matchStatus = statusFilter === "all" || creator.status === statusFilter;
-      const matchCountry =
-        !countryFilter ||
-        creatorCountry === countryFilter ||
-        creatorCountry.includes(countryFilter) ||
-        countryFilter.includes(creatorCountry);
-      return matchKeyword && matchStatus && matchCountry;
-    });
-  }, [crm.creators, search, statusFilter, countryFilter]);
+  const crm = useCreatorCrmSupabase({ page, pageSize, search, country: countryFilter, status: statusFilter });
+
+  const savedCreators = crm.creators;
+  const totalPages = Math.max(1, Math.ceil(crm.totalCount / pageSize));
+  const firstVisible = crm.totalCount === 0 ? 0 : (page - 1) * pageSize + 1;
+  const lastVisible = Math.min(page * pageSize, crm.totalCount);
 
   const handlePasteLink = () => {
     if (!profileUrl.trim()) return;
@@ -98,6 +79,7 @@ export default function CreatorCrmPage() {
       keyword: "",
       followers: "",
       averageViews: "",
+      engagementRate: "",
       email: "",
       whatsapp: "",
       instagram: "",
@@ -135,6 +117,7 @@ export default function CreatorCrmPage() {
     const saved = await crm.saveCreator({
       id: draft.id,
       creatorName: draft.creatorName,
+      gender: draft.gender,
       handle: draft.handle,
       platform: draft.platform,
       profileLink: draft.profileLink,
@@ -145,6 +128,11 @@ export default function CreatorCrmPage() {
       followers: draft.followers,
       averageViews: draft.averageViews,
       email: draft.email,
+      contactMethod: draft.contactMethod,
+      contactDetails: draft.contactDetails,
+      contacted: draft.contacted,
+      contactDate: draft.contactDate,
+      progress: draft.progress,
       whatsapp: draft.whatsapp,
       instagram: draft.instagram,
       tiktok: draft.tiktok,
@@ -159,6 +147,7 @@ export default function CreatorCrmPage() {
       followUpDate: draft.followUpDate,
       notes: draft.notes,
       source: draft.source,
+      sourceRowNumber: draft.sourceRowNumber,
     });
 
     if (saved) {
@@ -234,6 +223,7 @@ export default function CreatorCrmPage() {
         </AppCard>
       ) : (
         <>
+      {deleteError ? <p role="alert" className="mb-3 text-sm text-red-700">{deleteError}</p> : null}
       <section className="grid gap-4 xl:grid-cols-[1.05fr_0.95fr]">
         <AppCard className="p-5" tone="pink">
           <SectionHeader
@@ -346,13 +336,19 @@ export default function CreatorCrmPage() {
                 <span className="sr-only">{pick(copy.common.search)}</span>
                 <AppInput
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setPage(1);
+                  }}
                   placeholder={pick(copy.creatorCrm.toolbar.searchPlaceholder)}
                 />
               </label>
               <AppSelect
                 value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value)}
+                onChange={(event) => {
+                  setStatusFilter(event.target.value);
+                  setPage(1);
+                }}
               >
                 <option value="all">{pick(copy.creatorCrm.toolbar.all)}</option>
                 {statusOptions.map((status) => (
@@ -364,6 +360,22 @@ export default function CreatorCrmPage() {
             </div>
           }
         />
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-[#6B7280]">
+          <span>{crm.totalCount.toLocaleString()} creators · {firstVisible}–{lastVisible}</span>
+          <div className="flex items-center gap-2">
+            <AppSelect value={String(pageSize)} onChange={(event) => {
+              setPageSize(Number(event.target.value) as 50 | 100);
+              setPage(1);
+            }}>
+              <option value="50">50 / page</option>
+              <option value="100">100 / page</option>
+            </AppSelect>
+            <AppButton variant="secondary" disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>←</AppButton>
+            <span>{page} / {totalPages}</span>
+            <AppButton variant="secondary" disabled={page >= totalPages} onClick={() => setPage((value) => Math.min(totalPages, value + 1))}>→</AppButton>
+          </div>
+        </div>
 
         {crm.loading ? (
           <div className="mt-4">
@@ -395,11 +407,11 @@ export default function CreatorCrmPage() {
             />
           </div>
         ) : (
-          <div className="mt-4 overflow-x-auto rounded-2xl border border-[#E5E7EB] bg-white">
+          <HorizontalScrollArea className="mt-4 rounded-2xl border border-[#E5E7EB] bg-white" scrollClassName="rounded-2xl">
             <table className="os-table min-w-[1200px]">
               <thead>
                 <tr>
-                  <th>{pick(copy.creatorCrm.table.creator)}</th>
+                  <th className="os-table-sticky-left">{pick(copy.creatorCrm.table.creator)}</th>
                   <th>{pick(copy.creatorCrm.table.platform)}</th>
                   <th>{pick(copy.creatorCrm.table.country)}</th>
                   <th>{pick(copy.creatorCrm.table.niche)}</th>
@@ -413,11 +425,11 @@ export default function CreatorCrmPage() {
               <tbody>
                 {savedCreators.map((creator) => (
                   <tr key={creator.id}>
-                    <td>
+                    <td className="os-table-sticky-left">
                       <div>
-                        <p className="font-semibold text-[#111827]">
+                        <Link href={`/creator-crm/${creator.id}`} className="font-semibold text-[#111827] underline-offset-2 hover:underline">
                           {creator.creatorName || "Untitled creator"}
-                        </p>
+                        </Link>
                         <p className="os-helper-text">{creator.profileLink || "Profile pending"}</p>
                       </div>
                     </td>
@@ -455,7 +467,11 @@ export default function CreatorCrmPage() {
                         <AppButton
                           variant="text"
                           iconLeft={<Trash2 className="h-4 w-4" />}
-                          onClick={() => os.deleteCreator(creator.id)}
+                          onClick={() => {
+                            void crm.deleteCreator(creator.id).catch((deleteError: unknown) => {
+                              setDeleteError(deleteError instanceof Error ? deleteError.message : "Failed to delete creator.");
+                            });
+                          }}
                         >
                           {pick(copy.actions.delete)}
                         </AppButton>
@@ -465,7 +481,7 @@ export default function CreatorCrmPage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </HorizontalScrollArea>
         )}
       </AppCard>
         </>

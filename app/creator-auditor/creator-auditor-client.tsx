@@ -181,6 +181,7 @@ export function CreatorAuditorClient({ initialProfile }: Props) {
       keyword: "",
       followers: "",
       averageViews: "",
+      engagementRate: "",
       email: "",
       whatsapp: "",
       instagram: result.platform === "Instagram" ? form.profileUrl : "",

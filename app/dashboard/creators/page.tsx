@@ -1,10 +1,13 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { loadCreatorImportCandidates } from "@/lib/creator-import-existing";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUpDown, Download, Plus, Trash2, Upload } from "lucide-react";
+import { ArrowUpDown, Download, FileSpreadsheet, Plus, Trash2, Upload } from "lucide-react";
 import { useLanguage } from "@/components/os/language-context";
-import { useOS } from "@/components/os/os-context";
+import { useSupabaseAuth } from "@/components/os/supabase-auth-context";
 import { PageShell } from "@/components/os/page-shell";
 import { Breadcrumb } from "@/components/os/ui/breadcrumb";
 import { EmptyState } from "@/components/os/ui/empty-state";
@@ -13,71 +16,19 @@ import { AppButton } from "@/components/os/ui/app-button";
 import { AppCard } from "@/components/os/ui/app-card";
 import { AppInput } from "@/components/os/ui/app-input";
 import { AppSelect } from "@/components/os/ui/app-select";
+import { HorizontalScrollArea } from "@/components/os/ui/horizontal-scroll-area";
 import { SectionHeader } from "@/components/os/ui/section-header";
 import { copy } from "@/lib/translations";
-import type { CreatorRecord } from "@/lib/os-types";
-import { creatorDatabaseStatusOptions, marketOptions, nicheOptions, platformOptions } from "@/lib/creator-options";
-import { detectSocialPlatform, extractSocialHandle } from "@/lib/social-profile";
+import { creatorDatabaseStatusOptions, marketOptions, platformOptions } from "@/lib/creator-options";
+import { databaseTypeOptions, databaseTopicOptions, databaseFormatOptions, databaseTypeLabel, formatCreatorMetric, type CreatorDatabaseRecord } from "@/lib/creator-database-display";
+import { createDeterministicImportId, dryRunCreatorImport, parseCreatorImportFile } from "@/lib/creator-import";
+import { confirmAndBatchImport } from "@/lib/creator-import";
+import { insertCreatorCrmRows } from "@/lib/creator-crm-supabase";
+import type { CreatorRecord, ImportClassification, ImportPreview, ImportResult } from "@/lib/os-types";
+import { deleteCreatorCrmRecord, loadCreatorDatabasePage } from "@/lib/creator-crm-supabase";
 
-type SortKey = "creatorName" | "platform" | "country" | "niche" | "followers" | "status" | "lastContact";
 
-function toNumber(value?: string) {
-  if (!value) return 0;
-  const normalized = value.replace(/,/g, "").trim().toUpperCase();
-  const match = normalized.match(/([\d.]+)\s*(K|M)?/);
-  if (!match) return Number(normalized) || 0;
-  const amount = Number(match[1]);
-  const suffix = match[2];
-  if (suffix === "M") return amount * 1_000_000;
-  if (suffix === "K") return amount * 1_000;
-  return amount;
-}
-
-function parseCsv(text: string) {
-  const lines = text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (lines.length < 2) {
-    throw new Error("CSV format invalid.");
-  }
-
-  const splitRow = (row: string) => {
-    const result: string[] = [];
-    let current = "";
-    let inQuotes = false;
-    for (let index = 0; index < row.length; index += 1) {
-      const char = row[index];
-      const next = row[index + 1];
-      if (char === '"') {
-        if (inQuotes && next === '"') {
-          current += '"';
-          index += 1;
-        } else {
-          inQuotes = !inQuotes;
-        }
-        continue;
-      }
-      if (char === "," && !inQuotes) {
-        result.push(current.trim());
-        current = "";
-        continue;
-      }
-      current += char;
-    }
-    result.push(current.trim());
-    return result;
-  };
-
-  const headers = splitRow(lines[0]).map((item) => item.toLowerCase());
-  return lines.slice(1).map((line) => {
-    const values = splitRow(line);
-    return headers.reduce<Record<string, string>>((acc, header, index) => {
-      acc[header] = values[index] ?? "";
-      return acc;
-    }, {});
-  });
-}
+type SortKey = "creatorName" | "platform" | "country" | "creatorType" | "followers" | "status" | "lastContact";
 
 function toCsv(rows: Record<string, string>[]) {
   if (rows.length === 0) return "";
@@ -91,86 +42,245 @@ function valueOrDash(value?: string) {
 }
 
 export default function CreatorDatabasePage() {
-  const { pick } = useLanguage();
-  const os = useOS();
-  const importRef = useRef<HTMLInputElement | null>(null);
+  const { pick, locale } = useLanguage();
+  const auth = useSupabaseAuth();
 
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [platformFilter, setPlatformFilter] = useState("");
   const [marketFilter, setMarketFilter] = useState("");
   const [nicheFilter, setNicheFilter] = useState("");
+  const [topicFilter, setTopicFilter] = useState("");
+  const [formatFilter, setFormatFilter] = useState("");
+  const [moreFilters, setMoreFilters] = useState(false);
   const [statusFilter, setStatusFilter] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("creatorName");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<50 | 100>(50);
+  const [pageCreators, setPageCreators] = useState<CreatorDatabaseRecord[]>([]);
+  const [pageOwnerUserId, setPageOwnerUserId] = useState<string | null>(null);
+  const [totalCount, setTotalCount] = useState(0);
+  const [pageLoading, setPageLoading] = useState(true);
+  const [pageError, setPageError] = useState("");
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedCreatorRecords, setSelectedCreatorRecords] = useState<Record<string, CreatorRecord>>({});
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
+  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [importError, setImportError] = useState("");
+  const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  const [previewFilter, setPreviewFilter] = useState<ImportClassification | "ALL">("ALL");
+  const [previewPage, setPreviewPage] = useState(0);
+  const importInFlightRef = useRef(false);
+  const pageRequestRef = useRef(0);
+  const filterLabels = locale === "zh"
+    ? { platform: "平台", country: "国家/地区", creatorType: "达人类型", status: "跟进状态", all: "全部" }
+    : { platform: "Platform", country: "Country / Market", creatorType: "Creator Type", status: "Status", all: "All" };
+  const formatFilterOption = (field: string, value: string) => `${field} · ${value}`;
+  const marketName = (value: string, label: string) => {
+    if (locale === "zh") return label;
+    const englishNames: Record<string, string> = {
+      US: "United States",
+      UK: "United Kingdom",
+      UAE: "United Arab Emirates",
+    };
+    return englishNames[value] ?? label;
+  };
+  const statusName = (value: string, fallback: string) => {
+    if (locale !== "zh") return fallback;
+    const chineseNames: Record<string, string> = {
+      new: "新建",
+      to_audit: "待审核",
+      approved: "已通过",
+      contacted: "已联系",
+      replied: "已回复",
+      sample_sent: "已寄样",
+      content_scheduled: "已排期",
+      posted: "已发布",
+      reviewed: "已复盘",
+    };
+    return chineseNames[value] ?? fallback;
+  };
 
   const showToast = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(""), 2400);
   };
 
-  const filteredCreators = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
-    const rows = os.state.creators.filter((creator) => {
-      const handle =
-        creator.handle ?? extractSocialHandle(creator.profileLink, detectSocialPlatform(creator.profileLink));
-      const values = [
-        creator.creatorName,
-        handle,
-        creator.platform,
-        creator.country,
-        creator.language,
-        creator.niche,
-        creator.email,
-        creator.notes,
-        creator.profileLink,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-
-      return (
-        (!keyword || values.includes(keyword)) &&
-        (!platformFilter || creator.platform === platformFilter) &&
-        (!marketFilter || creator.country === marketFilter) &&
-        (!nicheFilter || creator.niche === nicheFilter) &&
-        (!statusFilter || creator.status === statusFilter)
-      );
-    });
-
-    return [...rows].sort((a, b) => {
-      const direction = sortDirection === "asc" ? 1 : -1;
-      if (sortKey === "creatorName") return a.creatorName.localeCompare(b.creatorName) * direction;
-      if (sortKey === "platform") return a.platform.localeCompare(b.platform) * direction;
-      if (sortKey === "country") return a.country.localeCompare(b.country) * direction;
-      if (sortKey === "niche") return a.niche.localeCompare(b.niche) * direction;
-      if (sortKey === "followers") return (toNumber(a.followers) - toNumber(b.followers)) * direction;
-      if (sortKey === "status") return a.status.localeCompare(b.status) * direction;
-      return (a.lastContact ?? "").localeCompare(b.lastContact ?? "") * direction;
-    });
-  }, [marketFilter, nicheFilter, os.state.creators, platformFilter, search, sortDirection, sortKey, statusFilter]);
-
   const selectedCount = selectedIds.length;
+  const filteredCreators = pageOwnerUserId === auth.session?.user?.id ? pageCreators : [];
+  const firstVisibleRow = totalCount === 0 ? 0 : (page - 1) * pageSize + 1;
+  const lastVisibleRow = Math.min(page * pageSize, totalCount);
 
-  const toggleSelected = (id: string) => {
-    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    const userId = auth.session?.user?.id;
+    if (!auth.ready || !userId) {
+      queueMicrotask(() => {
+        setPageCreators([]);
+        setPageOwnerUserId(null);
+        setTotalCount(0);
+        setPageLoading(false);
+      });
+      return;
+    }
+
+    const requestId = ++pageRequestRef.current;
+    queueMicrotask(() => {
+      if (pageRequestRef.current === requestId) {
+        setPageLoading(true);
+        setPageError("");
+      }
+    });
+    void loadCreatorDatabasePage(userId, {
+      page,
+      pageSize,
+      search: debouncedSearch,
+      platform: platformFilter,
+      country: marketFilter,
+      creatorType: nicheFilter,
+      topic: topicFilter,
+      format: formatFilter,
+      status: statusFilter,
+      sortKey,
+      sortDirection,
+    }).then((result) => {
+      if (pageRequestRef.current !== requestId) return;
+      setPageCreators(result.creators);
+      setPageOwnerUserId(userId);
+      setTotalCount(result.totalCount);
+      const maxPage = Math.max(1, Math.ceil(result.totalCount / pageSize));
+      if (page > maxPage) {
+        setPage(maxPage);
+        return;
+      }
+      if (result.message) setPageError(result.message);
+    }).catch((loadError: unknown) => {
+      if (pageRequestRef.current !== requestId) return;
+      setPageError(loadError instanceof Error ? loadError.message : "Failed to load creators.");
+      setPageCreators([]);
+      setTotalCount(0);
+    }).finally(() => {
+      if (pageRequestRef.current === requestId) setPageLoading(false);
+    });
+
+    return () => {
+      pageRequestRef.current += 1;
+    };
+  }, [auth.ready, auth.session?.user?.id, page, pageSize, debouncedSearch, platformFilter, marketFilter, nicheFilter, topicFilter, formatFilter, statusFilter, sortKey, sortDirection, refreshVersion]);
+  const previewPageSize = 50;
+  const previewRows = useMemo(() => {
+    if (!importPreview) return [];
+    const filtered = previewFilter === "ALL"
+      ? importPreview.rows
+      : importPreview.rows.filter((row) => row.classification === previewFilter);
+    return filtered.slice(previewPage * previewPageSize, (previewPage + 1) * previewPageSize);
+  }, [importPreview, previewFilter, previewPage]);
+
+  const handleImportFile = async (file?: File) => {
+    setImportError("");
+    setImportResult(null);
+    setImportPreview(null);
+    setPreviewPage(0);
+    if (!file) return;
+    if (!auth.session?.user?.id) {
+      setImportError("Sign in before preparing an import preview.");
+      return;
+    }
+    setAnalyzing(true);
+    try {
+      const rows = await parseCreatorImportFile(file.name, await file.arrayBuffer());
+      const existingCreators = await loadCreatorImportCandidates(getSupabaseBrowserClient(), auth.session.user.id);
+      const existingIds = new Set(existingCreators.map((creator) => creator.id));
+      const alreadyImportedRows = new Set<string>();
+      const fileIdentity = rows.find((row) => row.fileIdentity)?.fileIdentity;
+      const userId = auth.session.user.id;
+      if (fileIdentity) {
+        await Promise.all(rows.map(async (row) => {
+          const id = await createDeterministicImportId(userId, fileIdentity, row.sheetName, row.rowNumber);
+          if (existingIds.has(id)) alreadyImportedRows.add(`${row.sheetName}\u0000${row.rowNumber}`);
+        }));
+      }
+      const preview = dryRunCreatorImport(file.name, rows, existingCreators, undefined, alreadyImportedRows);
+      setImportPreview(preview);
+    } catch (parseError) {
+      setImportError(parseError instanceof Error ? parseError.message : "Failed to parse import file.");
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    if (importInFlightRef.current || !importPreview || !auth.session?.user?.id || importPreview.counts.NEW === 0) return;
+    const confirmed = window.confirm(
+      `Import ${importPreview.counts.NEW.toLocaleString()} NEW creators into your Supabase Creator Database? Possible duplicates and invalid rows will be skipped.`,
+    );
+    if (!confirmed) return;
+    importInFlightRef.current = true;
+    setImportError("");
+    setImporting(true);
+    try {
+      const result = await confirmAndBatchImport(
+        importPreview,
+        { confirmed: true, userId: auth.session.user.id },
+        insertCreatorCrmRows,
+      );
+      setImportResult(result);
+      setRefreshVersion((version) => version + 1);
+    } catch (importFailure) {
+      setImportError(importFailure instanceof Error ? importFailure.message : "Import failed.");
+    } finally {
+      importInFlightRef.current = false;
+      setImporting(false);
+    }
+  };
+
+  const toggleSelected = (creator: CreatorRecord) => {
+    const isSelected = selectedIds.includes(creator.id);
+    setSelectedIds((prev) => isSelected ? prev.filter((item) => item !== creator.id) : [...prev, creator.id]);
+    setSelectedCreatorRecords((prev) => {
+      if (isSelected) {
+        const next = { ...prev };
+        delete next[creator.id];
+        return next;
+      }
+      return { ...prev, [creator.id]: creator };
+    });
   };
 
   const toggleSelectAll = () => {
-    if (selectedCount === filteredCreators.length) {
-      setSelectedIds([]);
+    const currentPageIds = filteredCreators.map((item) => item.id);
+    const allPageSelected = currentPageIds.length > 0 && currentPageIds.every((id) => selectedIds.includes(id));
+    if (allPageSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !currentPageIds.includes(id)));
+      setSelectedCreatorRecords((prev) => {
+        const next = { ...prev };
+        currentPageIds.forEach((id) => delete next[id]);
+        return next;
+      });
       return;
     }
-    setSelectedIds(filteredCreators.map((item) => item.id));
+    setSelectedIds((prev) => [...new Set([...prev, ...currentPageIds])]);
+    setSelectedCreatorRecords((prev) => ({
+      ...prev,
+      ...Object.fromEntries(filteredCreators.map((creator) => [creator.id, creator])),
+    }));
   };
 
-  const exportCreators = (rows = filteredCreators) => {
+  const exportCreators = (rows: CreatorRecord[] = filteredCreators) => {
     if (rows.length === 0) return;
     const csv = toCsv(
       rows.map((creator) => ({
         creatorName: creator.creatorName,
+        gender: creator.gender ?? "",
         platform: creator.platform,
         handle: creator.handle ?? "",
         profileUrl: creator.profileLink,
@@ -179,10 +289,22 @@ export default function CreatorDatabasePage() {
         niche: creator.niche,
         followers: creator.followers,
         avgViews: creator.averageViews,
-        engagementRate: (creator as { engagementRate?: string }).engagementRate ?? "",
+        engagementRate: creator.engagementRate,
         email: creator.email,
+        contactMethod: creator.contactMethod ?? "",
+        contactDetails: creator.contactDetails ?? "",
+        whatsapp: creator.whatsapp ?? "",
         status: creator.status,
+        contacted: creator.contacted === null || creator.contacted === undefined ? "" : String(creator.contacted),
+        contactDate: creator.contactDate ?? "",
+        progress: creator.progress ?? "",
+        rate: creator.rate,
+        targetProduct: creator.targetProduct ?? "",
+        collaborationType: creator.collaborationType ?? "",
+        nextStep: creator.nextStep,
+        followUpDate: creator.followUpDate ?? "",
         source: creator.source ?? "",
+        sourceRowNumber: creator.sourceRowNumber?.toString() ?? "",
         lastContacted: creator.lastContact ?? "",
         notes: creator.notes,
       })),
@@ -197,66 +319,18 @@ export default function CreatorDatabasePage() {
     showToast("CSV exported.");
   };
 
-  const handleDeleteSelected = () => {
-    selectedIds.forEach((id) => os.deleteCreator(id));
-    setSelectedIds([]);
-    showToast("Selected creators deleted.");
-  };
-
-  const handleImportCsv = async (file: File) => {
+  const handleDeleteSelected = async () => {
+    const userId = auth.session?.user?.id;
+    if (!userId) return;
     try {
-      const text = await file.text();
-      const rows = parseCsv(text);
-      if (rows.length === 0) {
-        throw new Error("CSV format invalid.");
-      }
-
-      rows.forEach((row) => {
-        const platform = row.platform || detectSocialPlatform(row["profile url"] || row.profileurl || "");
-        const profileUrl = row["profile url"] || row.profileurl || row.url || "";
-        const handle = row.handle || extractSocialHandle(profileUrl, platform as ReturnType<typeof detectSocialPlatform>);
-        const existing = os.state.creators.find(
-          (creator) =>
-            creator.profileLink.trim().toLowerCase() === profileUrl.trim().toLowerCase() ||
-            (handle && (creator.handle ?? "").trim().toLowerCase() === handle.trim().toLowerCase()),
-        );
-        const payload: Partial<CreatorRecord> = {
-          creatorName: row["creator name"] || row.creatorname || row.name || "Imported creator",
-          handle: handle || row.handle || "",
-          platform,
-          profileLink: profileUrl,
-          country: row.country || row.market || row["country / market"] || "",
-          language: row.language || "",
-          niche: row.category || row.niche || "",
-          keyword: row.keyword || "",
-          followers: row.followers || "",
-          averageViews: row["avg views"] || row["avg views "] || row.avgviews || "",
-          email: row.email || "",
-          whatsapp: "",
-          instagram: platform === "Instagram" ? profileUrl : "",
-          tiktok: platform === "TikTok" ? profileUrl : "",
-          youtube: platform === "YouTube" ? profileUrl : "",
-          facebook: platform === "Facebook" ? profileUrl : "",
-          status: "to_audit" as const,
-          rate: "",
-          targetProduct: "",
-          collaborationType: "",
-          nextStep: "Review imported CSV creator",
-          lastContact: "",
-          followUpDate: "",
-          notes: row.bio || row.notes || "Imported from CSV",
-          source: "importedCsv" as const,
-        };
-        if (existing) {
-          os.updateCreator(existing.id, payload);
-        } else {
-          os.addCreator(payload);
-        }
-      });
-
-      showToast(`Imported ${rows.length} creators.`);
-    } catch (importError) {
-      setError(importError instanceof Error ? importError.message : "CSV format invalid.");
+      for (const id of selectedIds) await deleteCreatorCrmRecord(userId, id);
+      setSelectedIds([]);
+      setSelectedCreatorRecords({});
+      setRefreshVersion((version) => version + 1);
+      showToast("Selected creators deleted.");
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Failed to delete creators.");
+      setRefreshVersion((version) => version + 1);
     }
   };
 
@@ -267,13 +341,6 @@ export default function CreatorDatabasePage() {
           {pick(copy.actions.addCreatorManually)}
         </AppButton>
       </Link>
-      <AppButton
-        variant="secondary"
-        iconLeft={<Upload className="h-4 w-4" />}
-        onClick={() => importRef.current?.click()}
-      >
-        {pick(copy.actions.importCsv)}
-      </AppButton>
     </div>
   );
 
@@ -291,9 +358,10 @@ export default function CreatorDatabasePage() {
           <AppButton
             variant="secondary"
             iconLeft={<Upload className="h-4 w-4" />}
-            onClick={() => importRef.current?.click()}
+            disabled={!auth.session?.user?.id || pageLoading || analyzing || importing}
+            onClick={() => document.getElementById("creator-import-file")?.click()}
           >
-            {pick(copy.actions.importCsv)}
+            Import Creators
           </AppButton>
           <AppButton
             variant="secondary"
@@ -311,25 +379,161 @@ export default function CreatorDatabasePage() {
           { label: pick(copy.nav.creatorDatabase) },
         ]}
       />
-
       <input
-        ref={importRef}
+        id="creator-import-file"
         type="file"
-        accept=".csv,text/csv"
-        className="hidden"
+        accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        className="sr-only"
+        disabled={!auth.session?.user?.id || pageLoading || analyzing || importing}
         onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (!file) return;
-          void handleImportCsv(file);
-          event.target.value = "";
+          void handleImportFile(event.target.files?.[0]);
+          event.currentTarget.value = "";
         }}
       />
+      {!auth.session?.user?.id ? <p className="my-3 text-sm text-amber-700">Sign in to view the shared Supabase Creator database.</p> : null}
+      {pageLoading ? <p className="my-3 text-sm">Loading creator page from Supabase...</p> : null}
+
 
       {toast ? (
         <div className="fixed bottom-4 right-4 z-50 rounded-2xl border border-[#E5E7EB] bg-white px-4 py-3 text-sm text-[#111827] shadow-lg">
           {toast}
         </div>
       ) : null}
+
+      <AppCard className="mb-4 p-5" tone="purple">
+        <SectionHeader
+          title="Creator Import"
+          description="Upload a CSV or XLSX to parse, normalize, validate, and preview rows. Uploading never writes to Supabase."
+          action={<FileSpreadsheet className="h-5 w-5 text-[#7546E8]" />}
+        />
+        {analyzing ? <p className="mt-3 text-sm">Parsing file / Checking existing creators…</p> : null}
+        {importError ? <p role="alert" className="mt-3 text-sm text-red-700">{importError}</p> : null}
+        {importResult ? (
+          <div className="mt-3 rounded-xl bg-white p-3 text-sm">
+            <p>
+              Import report: {importResult.inserted} inserted, {importResult.alreadyImported} already imported / skipped existing,
+              {" "}{importResult.skippedDuplicate} skipped duplicate preview, {importResult.skippedInvalid} skipped invalid,
+              {" "}{importResult.failed} failed.
+            </p>
+            {importResult.failed > 0 ? (
+              <details className="mt-2">
+                <summary className="cursor-pointer">Batch failure details</summary>
+                <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-5">
+                  {importResult.errors.filter((item) => item.code === "batch_insert_failed").map((item, index) => (
+                    <li key={`${item.sheetName}-${item.rowNumber}-${index}`}>
+                      {item.sheetName} row {item.rowNumber}: {item.message}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+          </div>
+        ) : null}
+        {importPreview ? (
+          <div className="mt-4 space-y-4">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="os-mini-tag">{importPreview.fileName}</span>
+              <span className="os-mini-tag">{importPreview.rows.length.toLocaleString()} rows</span>
+              <span className="rounded-full bg-green-100 px-3 py-1 text-green-800">NEW {importPreview.counts.NEW}</span>
+              <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-800">POSSIBLE_DUPLICATE {importPreview.counts.POSSIBLE_DUPLICATE}</span>
+              <span className="rounded-full bg-red-100 px-3 py-1 text-red-800">INVALID {importPreview.counts.INVALID}</span>
+            </div>
+
+            <details className="rounded-xl border border-[#E5E7EB] bg-white p-3">
+              <summary className="cursor-pointer font-semibold">Field mapping preview</summary>
+              <div className="mt-3 overflow-x-auto">
+                <table className="os-table min-w-[700px]">
+                  <thead><tr><th>Source column</th><th>Destination field</th><th>Normalized sample</th></tr></thead>
+                  <tbody>
+                    {[
+                      ["序号", "source_row_number (reference only)", importPreview.rows[0]?.sourceRowNumber],
+                      ["网红昵称", "name", importPreview.rows[0]?.creator.creatorName],
+                      ["网红性别", "gender", importPreview.rows[0]?.creator.gender],
+                      ["账号类型", "niche", importPreview.rows[0]?.creator.niche],
+                      ["主页链接", "profile_url", importPreview.rows[0]?.creator.profileLink],
+                      ["主页链接", "platform", importPreview.rows[0]?.creator.platform],
+                      ["主页链接", "handle", importPreview.rows[0]?.creator.handle],
+                      ["国家", "country", importPreview.rows[0]?.creator.country],
+                      ["粉丝量", "followers (bigint)", importPreview.rows[0]?.creator.followers],
+                      ["合作型号", "target_product", importPreview.rows[0]?.creator.targetProduct],
+                      ["合作形式", "collaboration_type", importPreview.rows[0]?.creator.collaborationType],
+                      ["合作价格", "rate (text)", importPreview.rows[0]?.creator.rate],
+                      ["是否沟通", "contacted / status", importPreview.rows[0]?.creator.contacted],
+                      ["日期", "contact_date / last_contacted_at", importPreview.rows[0]?.creator.contactDate],
+                      ["备注", "note", importPreview.rows[0]?.creator.notes],
+                      ["联系方式", "email / contact_method / contact_details", importPreview.rows[0]?.creator.contactDetails],
+                      ["进度", "progress", importPreview.rows[0]?.creator.progress],
+                      ["Sheet 名称", "source", importPreview.rows[0] ? `historical:${importPreview.rows[0].sheetName}` : ""],
+                    ].map(([source, destination, sample], index) => (
+                      <tr key={`${source}-${destination}-${index}`}>
+                        <td>{source}</td><td>{destination}</td><td>{sample === null || sample === undefined || sample === "" ? "—" : String(sample)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-medium">Inspect rows:</span>
+              <AppSelect value={previewFilter} onChange={(event) => { setPreviewFilter(event.target.value as ImportClassification | "ALL"); setPreviewPage(0); }}>
+                <option value="ALL">All rows</option>
+                <option value="NEW">NEW</option>
+                <option value="POSSIBLE_DUPLICATE">POSSIBLE_DUPLICATE</option>
+                <option value="INVALID">INVALID</option>
+              </AppSelect>
+              <span className="text-sm text-[#6B7280]">
+                {previewFilter === "ALL" ? importPreview.rows.length : importPreview.counts[previewFilter]} rows
+              </span>
+            </div>
+            <div className="overflow-x-auto rounded-xl border border-[#E5E7EB] bg-white">
+              <table className="os-table min-w-[1000px]">
+                <thead><tr><th>Classification</th><th>Sheet / Row</th><th>Creator</th><th>Platform / Handle</th><th>Validation</th><th>Duplicate matches</th></tr></thead>
+                <tbody>
+                  {previewRows.map((row) => (
+                    <tr key={`${row.sheetName}-${row.sourceRowNumber}`}>
+                      <td>{row.classification}</td>
+                      <td>{row.sheetName} / {row.sourceRowNumber}</td>
+                      <td>{row.creator.creatorName || "—"}</td>
+                      <td>{[row.creator.platform, row.creator.handle].filter(Boolean).join(" / ") || "—"}</td>
+                      <td className="max-w-[340px] whitespace-normal">
+                        {row.validationErrors.length ? row.validationErrors.map((item, index) => (
+                          <p key={`${item.code}-${index}`} className={item.severity === "error" ? "text-red-700" : "text-amber-700"}>
+                            {item.severity.toUpperCase()}: {item.message}
+                          </p>
+                        )) : "—"}
+                      </td>
+                      <td className="whitespace-normal">
+                        {row.duplicateMatches.length ? row.duplicateMatches.map((match, index) => (
+                          <p key={`${match.matchedBy}-${index}`}>
+                            {match.matchedBy} ({match.confidence}) — {match.creatorId ?? `${match.sheetName ?? "Sheet"} row ${match.matchedRowNumber}`}
+                          </p>
+                        )) : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-sm text-[#6B7280]">
+                Page {previewPage + 1} of {Math.max(1, Math.ceil((previewFilter === "ALL" ? importPreview.rows.length : importPreview.counts[previewFilter]) / previewPageSize))}; duplicate and invalid rows will be skipped.
+              </span>
+              <div className="flex gap-2">
+                <AppButton variant="secondary" disabled={previewPage === 0} onClick={() => setPreviewPage((page) => Math.max(0, page - 1))}>Previous</AppButton>
+                <AppButton
+                  variant="secondary"
+                  disabled={(previewPage + 1) * previewPageSize >= (previewFilter === "ALL" ? importPreview.rows.length : importPreview.counts[previewFilter])}
+                  onClick={() => setPreviewPage((page) => page + 1)}
+                >Next</AppButton>
+                <AppButton variant="primary" disabled={importing || importPreview.counts.NEW === 0} onClick={() => void handleConfirmImport()}>
+                  {importing ? "Importing…" : `Confirm Import (${importPreview.counts.NEW})`}
+                </AppButton>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </AppCard>
 
       <AppCard className="p-5">
         <SectionHeader
@@ -341,7 +545,7 @@ export default function CreatorDatabasePage() {
                 <AppButton
                   variant="secondary"
                   iconLeft={<Download className="h-4 w-4" />}
-                  onClick={() => exportCreators(filteredCreators.filter((item) => selectedIds.includes(item.id)))}
+                  onClick={() => exportCreators(Object.values(selectedCreatorRecords).filter((item) => selectedIds.includes(item.id)))}
                 >
                   {pick(copy.actions.exportCsv)}
                 </AppButton>
@@ -357,57 +561,73 @@ export default function CreatorDatabasePage() {
           }
         />
 
-        <div className="mt-4 flex flex-wrap gap-2">
-          <label className="min-w-[240px] flex-1">
+        <div className="mt-4 space-y-3">
+          <label className="block">
             <span className="sr-only">{pick(copy.common.search)}</span>
-            <AppInput
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search creator, handle, country, niche, email, notes"
-            />
+            <AppInput value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder={locale === "zh" ? "搜索达人、账号、国家、邮箱或备注" : "Search creator, handle, country, email or notes"} />
           </label>
-
-          <AppSelect value={platformFilter} onChange={(event) => setPlatformFilter(event.target.value)}>
-            <option value="">{pick(copy.common.all)}</option>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4" data-testid="core-filters">
+          <AppSelect aria-label="Platform" value={platformFilter} onChange={(event) => { setPlatformFilter(event.target.value); setPage(1); }}>
+            <option value="">{formatFilterOption(filterLabels.platform, filterLabels.all)}</option>
             {platformOptions.map((option) => (
               <option key={option.value} value={option.value}>
-                {pick(option.label)}
+                {formatFilterOption(filterLabels.platform, pick(option.label))}
               </option>
             ))}
           </AppSelect>
 
-          <AppSelect value={marketFilter} onChange={(event) => setMarketFilter(event.target.value)}>
-            <option value="">{pick(copy.common.all)}</option>
+          <AppSelect aria-label="Country / Market" value={marketFilter} onChange={(event) => { setMarketFilter(event.target.value); setPage(1); }}>
+            <option value="">{formatFilterOption(filterLabels.country, filterLabels.all)}</option>
             {marketOptions.map((option) => (
               <option key={option.value} value={option.value}>
-                {pick(option.label)}
+                {formatFilterOption(filterLabels.country, marketName(option.value, pick(option.label)))}
               </option>
             ))}
           </AppSelect>
 
-          <AppSelect value={nicheFilter} onChange={(event) => setNicheFilter(event.target.value)}>
-            <option value="">{pick(copy.common.all)}</option>
-            {nicheOptions.map((option) => (
+          <AppSelect value={nicheFilter} onChange={(event) => { setNicheFilter(event.target.value); setPage(1); }} aria-label={filterLabels.creatorType}>
+            <option value="">{formatFilterOption(filterLabels.creatorType, filterLabels.all)}</option>
+            {databaseTypeOptions.map((option) => (
               <option key={option.value} value={option.value}>
-                {pick(option.label)}
+                {formatFilterOption(filterLabels.creatorType, pick(option.label))}
               </option>
             ))}
           </AppSelect>
 
-          <AppSelect value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-            <option value="">{pick(copy.common.all)}</option>
+          <AppSelect aria-label="Status" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}>
+            <option value="">{formatFilterOption(filterLabels.status, filterLabels.all)}</option>
             {creatorDatabaseStatusOptions.map((option) => (
               <option key={option.value} value={option.value}>
-                {pick(option.label)}
+                {formatFilterOption(filterLabels.status, statusName(option.value, pick(option.label)))}
               </option>
             ))}
           </AppSelect>
 
-          <AppSelect value={sortKey} onChange={(event) => setSortKey(event.target.value as SortKey)}>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <AppButton variant="secondary" aria-expanded={moreFilters} aria-controls="classification-more-filters" onClick={() => setMoreFilters(value => !value)}>
+              {locale === "zh" ? "更多筛选" : "More Filters"}{topicFilter || formatFilter ? ` (${Number(Boolean(topicFilter)) + Number(Boolean(formatFilter))})` : ""}
+            </AppButton>
+            <AppButton variant="text" onClick={() => { setSearch(""); setDebouncedSearch(""); setPlatformFilter(""); setMarketFilter(""); setNicheFilter(""); setStatusFilter(""); setTopicFilter(""); setFormatFilter(""); setPage(1); }}>
+              {locale === "zh" ? "清空筛选" : "Clear filters"}
+            </AppButton>
+          </div>
+          {moreFilters ? <div id="classification-more-filters" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <AppSelect aria-label="Content Topic" value={topicFilter} onChange={event => { setTopicFilter(event.target.value); setPage(1); }}>
+              <option value="">{formatFilterOption(locale === "zh" ? "内容主题" : "Content Topic", filterLabels.all)}</option>
+              {databaseTopicOptions.map(option => <option key={option.value} value={option.value}>{formatFilterOption(locale === "zh" ? "内容主题" : "Content Topic", pick(option.label))}</option>)}
+            </AppSelect>
+            <AppSelect aria-label="Content Format" value={formatFilter} onChange={event => { setFormatFilter(event.target.value); setPage(1); }}>
+              <option value="">{formatFilterOption(locale === "zh" ? "内容形式" : "Content Format", filterLabels.all)}</option>
+              {databaseFormatOptions.map(option => <option key={option.value} value={option.value}>{formatFilterOption(locale === "zh" ? "内容形式" : "Content Format", pick(option.label))}</option>)}
+            </AppSelect>
+          </div> : null}
+          <div className="flex flex-wrap items-center gap-2">
+          <AppSelect value={sortKey} onChange={(event) => { setSortKey(event.target.value as SortKey); setPage(1); }}>
             <option value="creatorName">Sort: Creator</option>
             <option value="platform">Sort: Platform</option>
             <option value="country">Sort: Country</option>
-            <option value="niche">Sort: Niche</option>
+            <option value="creatorType">Sort: Creator Type</option>
             <option value="followers">Sort: Followers</option>
             <option value="status">Sort: Status</option>
             <option value="lastContact">Sort: Last Contact</option>
@@ -416,10 +636,11 @@ export default function CreatorDatabasePage() {
           <AppButton
             variant="secondary"
             iconLeft={<ArrowUpDown className="h-4 w-4" />}
-            onClick={() => setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"))}
+            onClick={() => { setSortDirection((prev) => (prev === "asc" ? "desc" : "asc")); setPage(1); }}
           >
             {sortDirection.toUpperCase()}
           </AppButton>
+          </div>
         </div>
 
         {error ? (
@@ -429,13 +650,24 @@ export default function CreatorDatabasePage() {
         ) : null}
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="os-mini-tag">{filteredCreators.length} creators</span>
+          <span className="os-mini-tag">{totalCount.toLocaleString()} creators</span>
           <span className="os-helper-text">
             {selectedCount > 0 ? `${selectedCount} selected` : "No selection"}
           </span>
+          <span className="os-helper-text">{firstVisibleRow.toLocaleString()}–{lastVisibleRow.toLocaleString()} of {totalCount.toLocaleString()}</span>
+          <div className="ml-auto flex items-center gap-2">
+            <span className="os-helper-text">Rows</span>
+            <AppSelect value={String(pageSize)} onChange={(event) => { setPageSize(Number(event.target.value) as 50 | 100); setPage(1); }} aria-label="Rows per page">
+              <option value="50">50</option>
+              <option value="100">100</option>
+            </AppSelect>
+            <AppButton variant="secondary" disabled={page <= 1 || pageLoading} onClick={() => setPage((current) => current - 1)}>Previous</AppButton>
+            <AppButton variant="secondary" disabled={page * pageSize >= totalCount || pageLoading} onClick={() => setPage((current) => current + 1)}>Next</AppButton>
+          </div>
         </div>
 
-        {filteredCreators.length === 0 ? (
+        {pageError ? <p role="alert" className="mt-4 text-sm text-red-700">{pageError}</p> : null}
+        {!pageLoading && !pageError && filteredCreators.length === 0 ? (
           <div className="mt-4">
             <EmptyState
               title={pick(copy.creatorCrm.emptyTitle)}
@@ -444,67 +676,49 @@ export default function CreatorDatabasePage() {
             />
           </div>
         ) : (
-          <div className="mt-4 overflow-x-auto rounded-2xl border border-[#E5E7EB] bg-white">
-            <table className="os-table min-w-[1600px]">
+          <HorizontalScrollArea className="mt-4 rounded-2xl border border-[#E5E7EB] bg-white" scrollClassName="rounded-2xl">
+            <table className="os-table min-w-[1080px]">
               <thead>
                 <tr>
-                  <th>
+                  <th className="os-table-sticky-select">
                     <input
                       type="checkbox"
-                      checked={selectedCount > 0 && selectedCount === filteredCreators.length}
+                      checked={filteredCreators.length > 0 && filteredCreators.every((creator) => selectedIds.includes(creator.id))}
                       onChange={toggleSelectAll}
                     />
                   </th>
-                  <th>Creator Name</th>
-                  <th>Platform</th>
-                  <th>Handle</th>
-                  <th>Profile URL</th>
-                  <th>Country / Market</th>
-                  <th>Language</th>
-                  <th>Niche</th>
-                  <th>Followers</th>
-                  <th>Avg Views</th>
-                  <th>Engagement Rate</th>
-                  <th>Email</th>
-                  <th>Status</th>
-                  <th>Source</th>
-                  <th>Last Contacted</th>
-                  <th>Notes</th>
-                  <th>Action</th>
+                  <th className="os-db-sticky-creator">{locale === "zh" ? "达人" : "Creator"}</th>
+                  <th>{filterLabels.platform}</th>
+                  <th>{filterLabels.country}</th>
+                  <th>{filterLabels.creatorType}</th>
+                  <th>{locale === "zh" ? "粉丝数" : "Followers"}</th>
+                  <th>{locale === "zh" ? "平均播放" : "Avg Views"}</th>
+                  <th>{filterLabels.status}</th>
+                  <th>{locale === "zh" ? "操作" : "Actions"}</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredCreators.map((creator) => (
                   <tr key={creator.id}>
-                    <td>
+                    <td className="os-table-sticky-select">
                       <input
                         type="checkbox"
                         checked={selectedIds.includes(creator.id)}
-                        onChange={() => toggleSelected(creator.id)}
+                        onChange={() => toggleSelected(creator)}
                       />
                     </td>
-                    <td>
-                      <div>
-                        <p className="font-semibold text-[#111827]">{valueOrDash(creator.creatorName)}</p>
-                        <p className="os-helper-text">{valueOrDash(creator.profileLink)}</p>
+                    <td className="os-db-sticky-creator">
+                      <div className="os-db-sticky-creator-content">
+                        <Link href={`/creator-crm/${creator.id}`} className="os-db-creator-name font-semibold text-[#111827] underline-offset-2 hover:underline" title={creator.creatorName}>{valueOrDash(creator.creatorName)}</Link>
+                        <p className="os-db-creator-profile os-helper-text" title={creator.profileLink}>{creator.handle ? `@${creator.handle.replace(/^@/, "")}` : valueOrDash(creator.profileLink)}</p>
                       </div>
                     </td>
                     <td>{valueOrDash(creator.platform)}</td>
-                    <td>{valueOrDash(creator.handle)}</td>
-                    <td>{valueOrDash(creator.profileLink)}</td>
                     <td>{valueOrDash(creator.country)}</td>
-                    <td>{valueOrDash(creator.language)}</td>
-                    <td>{valueOrDash(creator.niche)}</td>
-                    <td>{valueOrDash(creator.followers)}</td>
-                    <td>{valueOrDash(creator.averageViews)}</td>
-                    <td>{valueOrDash((creator as { engagementRate?: string }).engagementRate)}</td>
-                    <td>{valueOrDash(creator.email)}</td>
-                    <td>
-                      <AppBadge status={creator.status} />
-                    </td>
-                    <td>{valueOrDash(creator.source)}</td>
-                    <td>{valueOrDash(creator.lastContact)}</td>
-                    <td className="max-w-[240px]">{valueOrDash(creator.notes)}</td>
+                    <td>{databaseTypeLabel(creator.creatorType, locale)}</td>
+                    <td title={creator.followers}>{formatCreatorMetric(creator.followers)}</td>
+                    <td title={creator.averageViews}>{formatCreatorMetric(creator.averageViews)}</td>
+                    <td><AppBadge status={creator.status} /></td>
                     <td>
                       <div className="flex flex-wrap gap-2">
                         <Link href={`/creator-crm/${creator.id}`}>
@@ -526,9 +740,18 @@ export default function CreatorDatabasePage() {
                           variant="text"
                           iconLeft={<Trash2 className="h-4 w-4" />}
                           onClick={() => {
-                            os.deleteCreator(creator.id);
-                            setSelectedIds((prev) => prev.filter((item) => item !== creator.id));
-                            showToast("Creator deleted.");
+                            const userId = auth.session?.user?.id;
+                            if (!userId) return;
+                            void deleteCreatorCrmRecord(userId, creator.id).then(() => {
+                              setSelectedIds((prev) => prev.filter((item) => item !== creator.id));
+                              setSelectedCreatorRecords((prev) => {
+                                const next = { ...prev };
+                                delete next[creator.id];
+                                return next;
+                              });
+                              setRefreshVersion((version) => version + 1);
+                              showToast("Creator deleted.");
+                            }).catch((deleteError: unknown) => setError(deleteError instanceof Error ? deleteError.message : "Failed to delete creator."));
                           }}
                         >
                           {pick(copy.actions.delete)}
@@ -539,7 +762,7 @@ export default function CreatorDatabasePage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </HorizontalScrollArea>
         )}
       </AppCard>
     </PageShell>

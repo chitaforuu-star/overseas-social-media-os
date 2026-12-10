@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, MessageSquarePlus, PencilLine, WandSparkles } from "lucide-react";
 import { useOS } from "@/components/os/os-context";
 import { useLanguage } from "@/components/os/language-context";
@@ -15,6 +16,8 @@ import { AppButton } from "@/components/os/ui/app-button";
 import { AppCard } from "@/components/os/ui/app-card";
 import { SectionHeader } from "@/components/os/ui/section-header";
 import { copy } from "@/lib/translations";
+import type { CreatorRecord } from "@/lib/os-types";
+import { getCreatorCrmRecord } from "@/lib/creator-crm-supabase";
 
 export default function CreatorCrmDetailPage() {
   const { pick } = useLanguage();
@@ -22,7 +25,26 @@ export default function CreatorCrmDetailPage() {
   const auth = useSupabaseAuth();
   const crm = useCreatorCrmSupabase();
   const params = useParams<{ id: string }>();
-  const creator = crm.creators.find((item) => item.id === params.id);
+  const [fallbackCreator, setFallbackCreator] = useState<CreatorRecord | null>(null);
+  const fallbackLoadedIdRef = useRef<string | null>(null);
+  const [fallbackLoading, setFallbackLoading] = useState(false);
+  const creator = crm.creators.find((item) => item.id === params.id) ?? (fallbackCreator?.id === params.id ? fallbackCreator : null);
+
+  useEffect(() => {
+    const userId = auth.session?.user?.id;
+    if (!userId || crm.loading || crm.creators.some((item) => item.id === params.id) || fallbackLoadedIdRef.current === params.id) return;
+    let active = true;
+    fallbackLoadedIdRef.current = params.id;
+    queueMicrotask(() => { if (active) setFallbackLoading(true); });
+    void getCreatorCrmRecord(userId, params.id).then((record) => {
+      if (active) setFallbackCreator(record);
+    }).catch(() => {
+      if (active) setFallbackCreator(null);
+    }).finally(() => {
+      if (active) setFallbackLoading(false);
+    });
+    return () => { active = false; };
+  }, [auth.session?.user?.id, crm.creators, crm.loading, params.id]);
 
   const loginHref = `/auth?next=${encodeURIComponent(`/creator-crm/${params.id}`)}`;
 
@@ -88,6 +110,16 @@ export default function CreatorCrmDetailPage() {
               </div>
             }
           />
+        </AppCard>
+      </PageShell>
+    );
+  }
+
+  if (!creator && (crm.loading || fallbackLoading)) {
+    return (
+      <PageShell title={pick(copy.creatorCrm.title)} description={pick(copy.creatorCrm.description)}>
+        <AppCard className="p-5">
+          <EmptyState title="Loading" description="Loading this Creator record." />
         </AppCard>
       </PageShell>
     );

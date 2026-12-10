@@ -5,23 +5,38 @@ import type { CreatorRecord } from "@/lib/os-types";
 import {
   deleteCreatorCrmRecord,
   isSupabaseReady,
-  loadCreatorCrmForUser,
+  loadCreatorCrmPage,
   saveCreatorCrmRecord,
 } from "@/lib/creator-crm-supabase";
 import { useSupabaseAuth } from "@/components/os/supabase-auth-context";
 
-export function useCreatorCrmSupabase() {
+type CreatorCrmQuery = {
+  page?: number;
+  pageSize?: 50 | 100;
+  search?: string;
+  country?: string;
+  status?: string;
+};
+
+export function useCreatorCrmSupabase(query: CreatorCrmQuery = {}) {
   const auth = useSupabaseAuth();
   const userId = auth.session?.user?.id ?? null;
   const [creators, setCreators] = useState<CreatorRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [totalCount, setTotalCount] = useState(0);
+  const page = query.page ?? 1;
+  const pageSize = query.pageSize ?? 50;
+  const search = query.search ?? "";
+  const country = query.country ?? "";
+  const status = query.status === "all" ? "" : (query.status ?? "");
 
   const reload = useCallback(async () => {
     if (!userId) {
       queueMicrotask(() => {
         setCreators([]);
+        setTotalCount(0);
         setLoading(false);
       });
       return;
@@ -30,8 +45,9 @@ export function useCreatorCrmSupabase() {
     setLoading(true);
     setError("");
     try {
-      const result = await loadCreatorCrmForUser(userId);
+      const result = await loadCreatorCrmPage(userId, { page, pageSize, search, country, status });
       setCreators(result.creators);
+      setTotalCount(result.totalCount);
       if (result.message) {
         setNotice(result.message);
       }
@@ -41,7 +57,7 @@ export function useCreatorCrmSupabase() {
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, [country, page, pageSize, search, status, userId]);
 
   useEffect(() => {
     if (!auth.ready) {
@@ -50,6 +66,7 @@ export function useCreatorCrmSupabase() {
     if (!userId) {
       queueMicrotask(() => {
         setCreators([]);
+        setTotalCount(0);
         setLoading(false);
       });
       return;
@@ -93,11 +110,12 @@ export function useCreatorCrmSupabase() {
       loading: auth.ready ? loading : true,
       error,
       notice,
+      totalCount,
       reload,
       saveCreator,
       deleteCreator,
       configured: isSupabaseReady(),
     }),
-    [auth, creators, deleteCreator, error, loading, notice, reload, saveCreator],
+    [auth, creators, deleteCreator, error, loading, notice, reload, saveCreator, totalCount],
   );
 }

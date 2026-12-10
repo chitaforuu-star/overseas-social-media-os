@@ -38,6 +38,7 @@ export type DraftSource =
 export interface CreatorRecord {
   id: string;
   creatorName: string;
+  gender?: string;
   handle?: string;
   platform: string;
   profileLink: string;
@@ -47,7 +48,13 @@ export interface CreatorRecord {
   keyword: string;
   followers: string;
   averageViews: string;
+  engagementRate: string;
   email: string;
+  contactMethod?: string;
+  contactDetails?: string;
+  contacted?: boolean | null;
+  contactDate?: string;
+  progress?: string;
   whatsapp?: string;
   instagram: string;
   tiktok: string;
@@ -56,13 +63,87 @@ export interface CreatorRecord {
   status: CreatorStatus;
   rate: string;
   targetProduct?: string;
-  collaborationType?: CollaborationType | "";
+  collaborationType?: string;
   nextStep: string;
   lastContact?: string;
   followUpDate?: string;
   notes: string;
-  source?: DraftSource;
+  source?: string;
+  sourceRowNumber?: number;
 }
+
+export type ImportClassification = "NEW" | "POSSIBLE_DUPLICATE" | "INVALID";
+
+export type ImportRow = {
+  sheetName: string;
+  rowNumber: number;
+  values: Record<string, string>;
+  fileIdentity?: string;
+};
+
+export type NormalizedCreator = Omit<CreatorRecord, "id" | "followers" | "averageViews" | "engagementRate"> & {
+  followers: number | null;
+  averageViews: number | null;
+  engagementRate: number | null;
+  normalizedPlatform: string;
+  normalizedHandle: string;
+  normalizedProfileUrl: string;
+  normalizedEmail: string;
+};
+
+export type ImportValidationError = {
+  severity: "error" | "warning";
+  rowNumber: number;
+  sheetName?: string;
+  field?: keyof CreatorRecord | string;
+  code: string;
+  message: string;
+};
+
+export type DuplicateMatch = {
+  rowNumber: number;
+  sheetName?: string;
+  creatorId?: string;
+  matchedRowNumber?: number;
+  matchedBy: "platform_handle" | "profile_url" | "email";
+  confidence: "high" | "supporting";
+};
+
+export type ImportPreviewRow = {
+  sheetName: string;
+  sourceRowNumber: number;
+  alreadyImported?: boolean;
+  creator: NormalizedCreator;
+  classification: ImportClassification;
+  validationErrors: ImportValidationError[];
+  duplicateMatches: DuplicateMatch[];
+};
+
+export type ImportPreview = {
+  batchId: string;
+  fileName: string;
+  fileIdentity: string;
+  rows: ImportPreviewRow[];
+  errors: ImportValidationError[];
+  duplicates: DuplicateMatch[];
+  counts: Record<ImportClassification, number>;
+  generatedAt: string;
+};
+
+export type ImportResult = {
+  batchId: string;
+  userId: string;
+  inserted: number;
+  alreadyImported: number;
+  skippedDuplicate: number;
+  skippedInvalid: number;
+  updated: 0;
+  skipped: number;
+  failed: number;
+  errors: ImportValidationError[];
+  sourceCounts: Record<string, number>;
+  completedAt: string;
+};
 
 export interface CreatorDraftRecord extends CreatorRecord {
   source: DraftSource;

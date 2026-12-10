@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Save } from "lucide-react";
@@ -17,6 +17,8 @@ import { AppSelect } from "@/components/os/ui/app-select";
 import { SectionHeader } from "@/components/os/ui/section-header";
 import { copy } from "@/lib/translations";
 import type { CreatorRecord, CreatorStatus, CollaborationType } from "@/lib/os-types";
+import { summarizeProfileUrl } from "@/lib/social-profile";
+import { getCreatorCrmRecord } from "@/lib/creator-crm-supabase";
 
 const statusOptions: CreatorStatus[] = [
   "new",
@@ -36,6 +38,7 @@ function emptyCreator(): CreatorRecord {
   return {
     id: "",
     creatorName: "",
+    gender: "",
     platform: "",
     profileLink: "",
     country: "",
@@ -44,7 +47,13 @@ function emptyCreator(): CreatorRecord {
     keyword: "",
     followers: "",
     averageViews: "",
+    engagementRate: "",
     email: "",
+    contactMethod: "",
+    contactDetails: "",
+    contacted: null,
+    contactDate: "",
+    progress: "",
     whatsapp: "",
     instagram: "",
     tiktok: "",
@@ -71,15 +80,31 @@ export function CreatorCrmNewClient({ initialCreatorId }: Props) {
   const auth = useSupabaseAuth();
   const crm = useCreatorCrmSupabase();
   const router = useRouter();
+  const [fallbackCreator, setFallbackCreator] = useState<CreatorRecord | null>(null);
+  const fallbackLoadedIdRef = useRef<string | null>(null);
 
   const existingCreator = useMemo(
-    () => crm.creators.find((item) => item.id === initialCreatorId) ?? null,
-    [initialCreatorId, crm.creators],
+    () => crm.creators.find((item) => item.id === initialCreatorId) ?? (fallbackCreator?.id === initialCreatorId ? fallbackCreator : null),
+    [initialCreatorId, crm.creators, fallbackCreator],
   );
 
   const [form, setForm] = useState<CreatorRecord>(emptyCreator);
+  const [saveError, setSaveError] = useState("");
 
-  const isEditing = Boolean(existingCreator);
+  const isEditing = Boolean(initialCreatorId);
+
+  useEffect(() => {
+    const userId = auth.session?.user?.id;
+    if (!initialCreatorId || !userId || crm.loading || crm.creators.some((item) => item.id === initialCreatorId) || fallbackLoadedIdRef.current === initialCreatorId) return;
+    let active = true;
+    fallbackLoadedIdRef.current = initialCreatorId;
+    void getCreatorCrmRecord(userId, initialCreatorId).then((record) => {
+      if (active) setFallbackCreator(record);
+    }).catch((loadError: unknown) => {
+      if (active) setSaveError(loadError instanceof Error ? loadError.message : "Failed to load creator.");
+    });
+    return () => { active = false; };
+  }, [auth.session?.user?.id, crm.creators, crm.loading, initialCreatorId]);
 
   useEffect(() => {
     if (existingCreator) {
@@ -99,13 +124,22 @@ export function CreatorCrmNewClient({ initialCreatorId }: Props) {
     if (!auth.session?.user?.id) {
       return;
     }
+    if (initialCreatorId && !existingCreator) {
+      setSaveError("Creator record is still loading or could not be found.");
+      return;
+    }
 
-    const saved = await crm.saveCreator({
-      ...form,
-      id: existingCreator?.id ?? initialCreatorId ?? form.id ?? "",
-      source: "manual",
-    });
-    router.push(`/creator-crm/${saved.id}`);
+    setSaveError("");
+    try {
+      const saved = await crm.saveCreator({
+        ...form,
+        id: existingCreator?.id ?? initialCreatorId ?? form.id ?? "",
+        source: "manual",
+      });
+      router.push(`/creator-crm/${saved.id}`);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Failed to save creator.");
+    }
   };
 
   const loginHref = `/auth?next=${encodeURIComponent(
@@ -175,6 +209,7 @@ export function CreatorCrmNewClient({ initialCreatorId }: Props) {
         </AppCard>
       ) : (
         <>
+      {saveError ? <p role="alert" className="mb-3 text-sm text-red-700">{saveError}</p> : null}
       <section className="grid gap-4 xl:grid-cols-2">
         <AppCard className="p-5">
           <SectionHeader
@@ -202,7 +237,24 @@ export function CreatorCrmNewClient({ initialCreatorId }: Props) {
               <span className="os-helper-text">{pick(copy.creatorCrm.form.profileUrl)}</span>
               <AppInput
                 value={form.profileLink}
-                onChange={(event) => setField("profileLink", event.target.value)}
+                onChange={(event) => {
+                  const profileLink = event.target.value;
+                  const parsed = summarizeProfileUrl(profileLink);
+                  setForm((previous) => ({
+                    ...previous,
+                    profileLink,
+                    ...(parsed.platform ? { platform: parsed.platform } : {}),
+                    ...(parsed.handle
+                      ? {
+                          handle: parsed.handle,
+                          creatorName:
+                            !previous.creatorName.trim() || previous.creatorName === `@${previous.handle ?? ""}`
+                              ? parsed.creatorName
+                              : previous.creatorName,
+                        }
+                      : {}),
+                  }));
+                }}
                 placeholder="https://..."
               />
             </label>
@@ -213,6 +265,10 @@ export function CreatorCrmNewClient({ initialCreatorId }: Props) {
                 onChange={(event) => setField("country", event.target.value)}
                 placeholder="US / UAE / UK"
               />
+            </label>
+            <label className="space-y-1">
+              <span className="os-helper-text">Gender</span>
+              <AppInput value={form.gender ?? ""} onChange={(event) => setField("gender", event.target.value)} />
             </label>
             <label className="space-y-1">
               <span className="os-helper-text">{pick(copy.creatorCrm.form.language)}</span>
@@ -253,6 +309,33 @@ export function CreatorCrmNewClient({ initialCreatorId }: Props) {
                 onChange={(event) => setField("email", event.target.value)}
                 placeholder="creator@email.com"
               />
+            </label>
+            <label className="space-y-1">
+              <span className="os-helper-text">Contact method</span>
+              <AppInput value={form.contactMethod ?? ""} onChange={(event) => setField("contactMethod", event.target.value)} />
+            </label>
+            <label className="space-y-1">
+              <span className="os-helper-text">Contact details</span>
+              <AppInput value={form.contactDetails ?? ""} onChange={(event) => setField("contactDetails", event.target.value)} />
+            </label>
+            <label className="space-y-1">
+              <span className="os-helper-text">Contacted</span>
+              <AppSelect
+                value={form.contacted === null || form.contacted === undefined ? "" : String(form.contacted)}
+                onChange={(event) => setField("contacted", event.target.value === "" ? null : event.target.value === "true")}
+              >
+                <option value="">Unknown</option>
+                <option value="true">Yes</option>
+                <option value="false">No</option>
+              </AppSelect>
+            </label>
+            <label className="space-y-1">
+              <span className="os-helper-text">Contact date</span>
+              <AppInput type="date" value={form.contactDate ?? ""} onChange={(event) => setField("contactDate", event.target.value)} />
+            </label>
+            <label className="space-y-1">
+              <span className="os-helper-text">Progress</span>
+              <AppInput value={form.progress ?? ""} onChange={(event) => setField("progress", event.target.value)} />
             </label>
             <label className="space-y-1">
               <span className="os-helper-text">{pick(copy.creatorCrm.form.whatsapp)}</span>
@@ -344,8 +427,8 @@ export function CreatorCrmNewClient({ initialCreatorId }: Props) {
           </div>
 
           <div className="mt-6 flex flex-wrap gap-2">
-            <AppButton variant="primary" iconLeft={<Save className="h-4 w-4" />} onClick={handleSave}>
-              {isEditing ? pick(copy.actions.save) : pick(copy.creatorCrm.actions.saveCreator)}
+            <AppButton variant="primary" iconLeft={<Save className="h-4 w-4" />} disabled={isEditing && !existingCreator} onClick={handleSave}>
+              {isEditing && !existingCreator ? "Loading Creator…" : isEditing ? pick(copy.actions.save) : pick(copy.creatorCrm.actions.saveCreator)}
             </AppButton>
             <Link href="/creator-crm">
               <AppButton variant="secondary">{pick(copy.actions.back)}</AppButton>

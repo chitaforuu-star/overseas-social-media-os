@@ -332,6 +332,102 @@ a {
   background: #fafafa;
 }
 
+.os-table-sticky-select,
+.os-table-sticky-left,
+.os-table-sticky-left-after-select {
+  position: sticky;
+  background: #fff;
+  background-clip: padding-box;
+}
+
+.os-table-sticky-select {
+  left: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  width: 44px;
+  min-width: 44px;
+  max-width: 44px;
+}
+
+.os-table-sticky-left {
+  left: 0;
+  z-index: 2;
+  min-width: 190px;
+  box-shadow: 3px 0 5px -5px rgba(17, 24, 39, 0.55);
+}
+
+.os-table-sticky-left-after-select {
+  left: 44px;
+  z-index: 2;
+  min-width: 210px;
+  box-shadow: 3px 0 5px -5px rgba(17, 24, 39, 0.55);
+}
+
+.os-table .os-db-sticky-creator {
+  position: sticky;
+  left: 44px;
+  z-index: 3;
+  box-sizing: border-box;
+  width: 280px;
+  min-width: 280px;
+  max-width: 280px;
+  overflow: hidden;
+  background: #fff;
+  background-clip: padding-box;
+  border-right: 1px solid #e5e7eb;
+  box-shadow: 4px 0 7px -6px rgba(17, 24, 39, 0.55);
+}
+
+.os-table .os-db-sticky-creator-content,
+.os-table .os-db-creator-name,
+.os-table .os-db-creator-profile,
+.os-table .os-db-profile-url {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.os-table thead .os-db-sticky-creator {
+  z-index: 5;
+  background: #fafafa;
+}
+
+.os-table tbody tr:hover > .os-db-sticky-creator {
+  background: #fafafa;
+}
+
+.os-table thead .os-table-sticky-select,
+.os-table thead .os-table-sticky-left,
+.os-table thead .os-table-sticky-left-after-select {
+  z-index: 4;
+  background: #fafafa;
+}
+
+.os-table tbody tr:hover > .os-table-sticky-select,
+.os-table tbody tr:hover > .os-table-sticky-left,
+.os-table tbody tr:hover > .os-table-sticky-left-after-select {
+  background: #fafafa;
+}
+
+.os-sticky-horizontal-scrollbar {
+  position: fixed;
+  bottom: 0;
+  z-index: 60;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+  height: 18px;
+  border: 1px solid #d1d5db;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: #fff;
+  box-shadow: 0 -2px 8px rgba(17, 24, 39, 0.12);
+  overscroll-behavior-x: contain;
+}
+
 .os-content-width {
   max-width: 1440px;
   margin-inline: auto;
