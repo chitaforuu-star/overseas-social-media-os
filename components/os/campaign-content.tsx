@@ -13,7 +13,7 @@ const statuses = {
   pending: label("Pending", "待处理"), in_review: label("In review", "审核中"),
   changes_requested: label("Changes requested", "需修改"), approved: label("Approved", "已通过"),
 };
-const module: RecordModule = {
+const contentModule: RecordModule = {
   table: "campaign_deliverables", title: label("Content Delivery", "内容交付"),
   columns: ["title","platform","draft_due","internal_status","client_status","planned_publish_on","published_on"],
   fields: [
@@ -64,6 +64,6 @@ export function CampaignContent({ campaign, owner, record }: { campaign: Campaig
       {pick(label("Campaign tracking link", "项目追踪链接"))}: {campaign.trackingLink || "–"} · {pick(label("Discount code", "优惠码"))}: {campaign.discountCode || "–"}
     </p>
     <CampaignRecordEditor campaign={campaign} owner={owner} record={record}
-      module={{ ...module, details: (row) => <RevisionHistory id={row.id} /> }} />
+      module={{ ...contentModule, details: (row) => <RevisionHistory id={row.id} /> }} />
   </div>;
 }

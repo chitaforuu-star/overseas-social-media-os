@@ -1,6 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
+import { CampaignOperationsPage } from "@/components/os/campaign-operations-page";
+import { CampaignPerformance } from "@/components/os/campaign-performance";
+import { label } from "@/lib/workspace-navigation";
 import { Plus, Trash2 } from "lucide-react";
 import { EditableTable, type Column } from "@/components/os/editable-table";
 import { useOS } from "@/components/os/os-context";
@@ -15,6 +20,17 @@ import { copy } from "@/lib/translations";
 import type { PerformanceRecord } from "@/lib/os-types";
 
 export default function PerformancePage() {
+  return <Suspense><PerformanceRoute /></Suspense>;
+}
+
+function PerformanceRoute() {
+  const params = useSearchParams();
+  if (params.get("legacy") === "1") return <LegacyPerformancePage />;
+  return <CampaignOperationsPage title={label("Performance & Reports", "绩效与报表")} description={label("Record campaign outcomes and export the closeout report.", "记录项目成果并导出结案报告。")}
+    legacy="/performance?legacy=1" render={(campaign, owner) => <CampaignPerformance key={owner + campaign.id} campaign={campaign} owner={owner} />} />;
+}
+
+function LegacyPerformancePage() {
   const { pick } = useLanguage();
   const os = useOS();
 

@@ -92,7 +92,8 @@ begin
       insert into public.workspace_tasks(user_id,campaign_id,creator_id,campaign_creator_id,title,description,due_date,task_type,
         source_kind,source_module,source_record_id,source_key)
       values(new.user_id,new.campaign_id,creator,new.campaign_creator_id,item.title,new.title,item.due,item.kind,'system','content',new.id::text,task_key)
-      on conflict(user_id,source_key) do update set description=excluded.description,due_date=excluded.due_date,
+      on conflict(user_id,source_key) do update set creator_id=excluded.creator_id,campaign_creator_id=excluded.campaign_creator_id,
+        description=excluded.description,due_date=excluded.due_date,
         status=case when public.workspace_tasks.status='completed' and (
           public.workspace_tasks.due_date is distinct from excluded.due_date or
           (tg_op='UPDATE' and row(old.internal_status,old.client_status,old.published_on,old.tracking_checked,old.discount_checked)

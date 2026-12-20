@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useLanguage } from "@/components/os/language-context";
 import { useCampaignCenter } from "@/components/os/use-campaign-center";
 import { useSupabaseAuth } from "@/components/os/supabase-auth-context";
@@ -23,6 +23,6 @@ export function CampaignModule({ render }: { render: (campaign: CampaignRecordV2
         {center.campaigns.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
       </AppSelect>
     </label>
-    {campaign ? render(campaign, auth.userId) : <WorkspaceState kind="empty" detail={pick(label("Create a campaign first.", "请先创建项目。"))} />}
+    {campaign ? <Fragment key={campaign.id}>{render(campaign, auth.userId)}</Fragment> : <WorkspaceState kind="empty" detail={pick(label("Create a campaign first.", "请先创建项目。"))} />}
   </div>;
 }

@@ -96,7 +96,7 @@ $$;
 revoke all on function public.rank_campaign_creators(uuid,jsonb,jsonb,text[],text[],integer) from public, anon;
 grant execute on function public.rank_campaign_creators(uuid,jsonb,jsonb,text[],text[],integer) to authenticated;
 
-create function public.initialize_workspace_history(p_expected integer default null)
+create function public.initialize_workspace_history(p_expected_preview text default null)
 returns jsonb language plpgsql security invoker set search_path = '' as $$
 declare
   owner_id uuid := auth.uid();
@@ -135,21 +135,25 @@ begin
     select * from source_rows s where not exists (
       select 1 from public.workspace_tasks task where task.user_id=owner_id and task.source_key=s.source_key
     )
-  ), stats as (select count(*) as total from candidates),
+  ), stats as (
+    select count(*) as total,
+      encode(sha256(convert_to(coalesce(jsonb_agg(to_jsonb(candidates) order by source_key)::text,'[]'),'UTF8')),'hex') as fingerprint
+    from candidates
+  ),
   inserted as (
     insert into public.workspace_tasks (user_id,campaign_id,creator_id,campaign_creator_id,task_type,title,description,due_date,source_kind,source_module,source_record_id,source_key)
     select owner_id,c.campaign_id,c.creator_id,c.link_id,c.kind,c.title,c.detail,c.due,'system',c.module,c.record_id,c.source_key
-    from candidates c cross join stats where p_expected is not null and stats.total=p_expected
+    from candidates c cross join stats where stats.fingerprint=p_expected_preview
     on conflict (user_id,source_key) do nothing returning id
   )
   select jsonb_build_object('count',stats.total,'created',(select count(*) from inserted),
-    'changed',p_expected is not null and stats.total<>p_expected,
+    'fingerprint',stats.fingerprint,'changed',p_expected_preview is not null and stats.fingerprint<>p_expected_preview,
     'items',coalesce((select jsonb_agg(to_jsonb(preview)) from (
       select kind,title,detail,due from candidates order by due,source_key limit 50
     ) preview),'[]'::jsonb)) into result from stats;
   return result;
 end $$;
-revoke all on function public.initialize_workspace_history(integer) from public, anon;
-grant execute on function public.initialize_workspace_history(integer) to authenticated;
+revoke all on function public.initialize_workspace_history(text) from public, anon;
+grant execute on function public.initialize_workspace_history(text) to authenticated;
 
 commit;

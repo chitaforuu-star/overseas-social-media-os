@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { buildCreatorReports, completeTotal, reportCsv, reportMetrics } from "../lib/campaign-report";
 import test from "node:test";
 import { evaluateCreatorMatch } from "../lib/creator-matching";
 import { briefHtml, generateBrief } from "../lib/brief-templates";
@@ -52,4 +53,29 @@ test("task links and overdue state preserve source, completion and date semantic
   assert.equal(taskIsOverdue(task, "2026-12-20"), true);
   assert.equal(taskIsOverdue({ ...task, status: "completed" }, "2026-12-20"), false);
   assert.equal(taskIsOverdue({ ...task, due_date: "" }, "2026-12-20"), false);
+});
+test("project reports preserve missing, zero and undefined denominators", () => {
+  assert.equal(completeTotal([0, null]), null);
+  assert.equal(completeTotal([0, 0]), 0);
+  assert.deepEqual(reportMetrics(180, 15000, 6, 720), { cpv: .012, cpm: 12, cpa: 30, roas: 4 });
+  assert.deepEqual(reportMetrics(0, 0, 0, 0), { cpv: null, cpm: null, cpa: null, roas: null });
+  const reports = buildCreatorReports(new Map([["a","Creator A"],["b","Creator B"]]),
+    [{ campaign_creator_id: "a", actual_creator_fee: 160, views: 15000, orders: 6, sales: 720 }],
+    [{ campaign_creator_id: "a", sample_cost: 15, shipping_cost: 5 }]);
+  assert.equal(reports[0].spend, 180);
+  assert.equal(reports[1].spend, null);
+});
+
+test("CSV output distinguishes missing/zero and neutralizes user-supplied formulas", () => {
+  assert.equal(reportCsv([[null, 0, '=1+1', 'Name "with quotes"']]), "\ufeff\"\",\"0\",\"'=1+1\",\"Name \"\"with quotes\"\"\"");
+});
+
+test("localized brief material overrides source only when supplied", () => {
+  const campaign = { name: "Test", objective: "", productSummary: "Original material", productMaterials: "",
+    targetMarkets: [], deliveryRequirements: "", discountCode: "", trackingLink: "" };
+  const options = { language: "zh" as const, platform: "TikTok", format: "review" as const, sellingPoints: "" };
+  assert.match(generateBrief(campaign, options), /尚未提供翻译.*\n\nOriginal material/);
+  const localized = generateBrief(campaign, { ...options, localizedMaterial: "中文资料" });
+  assert.match(localized, /中文资料/);
+  assert.doesNotMatch(localized, /Original material|尚未提供翻译/);
 });

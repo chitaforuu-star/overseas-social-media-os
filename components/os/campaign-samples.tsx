@@ -4,7 +4,7 @@ import { CampaignRecordEditor, type RecordModule } from "@/components/os/campaig
 import type { CampaignRecordV2 } from "@/lib/campaign-types";
 import { label } from "@/lib/workspace-navigation";
 
-const module: RecordModule = {
+const sampleModule: RecordModule = {
   table: "campaign_samples", title: label("Sample Tracking", "寄样物流"),
   columns: ["model", "quantity", "carrier", "tracking_number", "status", "delivered_on"], details: () => null,
   fields: [
@@ -29,7 +29,7 @@ const module: RecordModule = {
 
 export function CampaignSamples({ campaign, owner, record }: { campaign: CampaignRecordV2; owner: string; record?: string | null }) {
   return <CampaignRecordEditor campaign={campaign} owner={owner} record={record}
-    module={{ ...module, fields: module.fields.map((field) => field.key.endsWith("_cost") ? {
+    module={{ ...sampleModule, fields: sampleModule.fields.map((field) => field.key.endsWith("_cost") ? {
       ...field, title: label(field.title.en + " (" + campaign.budgetCurrency + ")", field.title.zh + " (" + campaign.budgetCurrency + ")"),
     } : field) }} />;
 }

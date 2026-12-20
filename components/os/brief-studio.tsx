@@ -80,7 +80,8 @@ export function BriefStudio({ campaign, owner, initialVersionId }: { campaign: C
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           {(["en", "zh"] as const).map((language) => <div key={language} className="space-y-2">
             <label className="block">{language === "en" ? t("English product material", "英文产品资料") : t("Chinese product material", "中文产品资料")}
-              <textarea className="os-textarea" maxLength={50000} value={material(language)}
+              <textarea aria-label={language === "en" ? t("English product material", "英文产品资料") : t("Chinese product material", "中文产品资料")}
+                className="os-textarea" maxLength={50000} value={material(language)}
                 onChange={(event) => setMaterials({ ...materials, [language]: event.target.value })} /></label>
             <AppButton disabled={busy || storedMaterials.status !== "ready" || materials[language] === undefined}
               onClick={() => void run(async () => {

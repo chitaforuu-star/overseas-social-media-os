@@ -24,6 +24,7 @@ import { StatusLabel, WorkspacePanel, WorkspaceState } from "@/components/os/ui/
 import { CampaignTasks } from "@/components/os/campaign-tasks";
 import { CampaignSamples } from "@/components/os/campaign-samples";
 import { CampaignContent } from "@/components/os/campaign-content";
+import { CampaignPerformance } from "@/components/os/campaign-performance";
 import { label } from "@/lib/workspace-navigation";
 import { CampaignMatching } from "@/components/os/campaign-matching";
 import { CampaignCreatorCrm } from "@/components/os/campaign-creator-crm";
@@ -39,7 +40,7 @@ const campaignTabs = {
   samples: { title: label("Samples", "寄样"), href: "" },
   content: { title: label("Content", "内容"), href: "" },
   tasks: { title: label("Tasks", "任务"), href: "" },
-  reports: { title: label("Reports", "报告"), href: "/performance" },
+  reports: { title: label("Reports", "报告"), href: "" },
 } as const;
 type CampaignTab = keyof typeof campaignTabs;
 
@@ -146,6 +147,7 @@ export default function CampaignDetailPage() {
       {tab === "tasks" && <CampaignTasks campaign={campaign} date={date} />}
       {tab === "samples" && auth.userId && <CampaignSamples key={auth.userId + campaign.id} campaign={campaign} owner={auth.userId} record={searchParams.get("record")} />}
       {tab === "content" && auth.userId && <CampaignContent key={auth.userId + campaign.id} campaign={campaign} owner={auth.userId} record={searchParams.get("record")} />}
+      {tab === "reports" && auth.userId && <CampaignPerformance key={auth.userId + campaign.id} campaign={campaign} owner={auth.userId} />}
       {tab === "briefs" && auth.userId && <BriefStudio key={auth.userId + campaign.id} campaign={campaign} owner={auth.userId} initialVersionId={searchParams.get("version")} />}
       {tab === "outreach" && auth.userId && <OutreachCenter key={auth.userId + campaign.id} campaign={campaign} owner={auth.userId} initialThreadId={searchParams.get("thread")} onStatusChanged={center.retry} />}
       {panel.href && <WorkspacePanel title={pick(panel.title)} action={<Link className="os-btn os-btn-text" href={panel.href}>

@@ -6,7 +6,7 @@ import { useLanguage } from "@/components/os/language-context";
 import { unwrap, workspaceDb } from "@/lib/workspace-db";
 import { label } from "@/lib/workspace-navigation";
 
-type Preview = { count: number; created: number; changed: boolean; items: { kind: string; title: string; detail: string; due: string }[] };
+type Preview = { count: number; created: number; changed: boolean; fingerprint: string; items: { kind: string; title: string; detail: string; due: string }[] };
 
 export function WorkspaceHistoryInit({ refreshed }: { refreshed: () => void }) {
   const { pick } = useLanguage();
@@ -14,14 +14,14 @@ export function WorkspaceHistoryInit({ refreshed }: { refreshed: () => void }) {
   const [preview, setPreview] = useState<Preview>();
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  async function run(expected?: number) {
+  async function run(expected?: string) {
     setBusy(true);
     setNotice("");
     try {
-      const result = unwrap(await workspaceDb().rpc("initialize_workspace_history", { p_expected: expected ?? null })) as Preview;
+      const result = unwrap(await workspaceDb().rpc("initialize_workspace_history", { p_expected_preview: expected ?? null })) as Preview;
       if (expected === undefined || result.changed) {
         setPreview(result);
-        if (result.changed) setNotice(t("Source count changed. Review the new preview.", "待办数量已变化，请核对新预览。"));
+        if (result.changed) setNotice(t("Source records changed. Review the new preview.", "来源记录已变化，请核对新预览。"));
       } else {
         setPreview(undefined);
         setNotice(t(`Created ${result.created} tasks.`, `已创建 ${result.created} 条任务。`));
@@ -36,7 +36,7 @@ export function WorkspaceHistoryInit({ refreshed }: { refreshed: () => void }) {
     <div className="mt-2 flex flex-wrap gap-2">
       <AppButton disabled={busy} onClick={() => void run()}>{t("Dry run", "预览初始化")}</AppButton>
       {Boolean(preview?.count) && <AppButton variant="primary" disabled={busy} onClick={() => {
-        if (preview && window.confirm(t(`Create ${preview.count} missing tasks?`, `确认创建 ${preview.count} 条任务？`))) void run(preview.count);
+        if (preview && window.confirm(t(`Create ${preview.count} missing tasks?`, `确认创建 ${preview.count} 条任务？`))) void run(preview.fingerprint);
       }}>{t("Confirm initialization", "确认初始化")}</AppButton>}
     </div>
     {preview && <div className="mt-2">

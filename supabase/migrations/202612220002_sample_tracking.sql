@@ -52,7 +52,8 @@ begin
     source_kind,source_module,source_record_id,source_key)
   values(new.user_id,new.campaign_id,creator,new.campaign_creator_id,'Follow up on sample content',new.model,new.delivered_on+3,
     'sample_content_follow_up','system','samples',new.id::text,task_key)
-  on conflict(user_id,source_key) do update set description=excluded.description,due_date=excluded.due_date,
+  on conflict(user_id,source_key) do update set creator_id=excluded.creator_id,campaign_creator_id=excluded.campaign_creator_id,
+    description=excluded.description,due_date=excluded.due_date,
     status=case when tg_op='UPDATE' and old.status<>'delivered' then 'pending' else public.workspace_tasks.status end;
   return new;
 end $$;
