@@ -1,6 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
+import { CampaignOperationsPage } from "@/components/os/campaign-operations-page";
+import { CampaignSamples } from "@/components/os/campaign-samples";
+import { label } from "@/lib/workspace-navigation";
 import { Plus, Trash2 } from "lucide-react";
 import { EditableTable, type Column } from "@/components/os/editable-table";
 import { useOS } from "@/components/os/os-context";
@@ -15,6 +20,17 @@ import { copy } from "@/lib/translations";
 import type { SampleRecord } from "@/lib/os-types";
 
 export default function SamplesPage() {
+  return <Suspense><SamplesRoute /></Suspense>;
+}
+
+function SamplesRoute() {
+  const params = useSearchParams();
+  if (params.get("legacy") === "1") return <LegacySamplesPage />;
+  return <CampaignOperationsPage title={label("Sample Tracking", "寄样物流")} description={label("Record campaign shipments and delivery dates.", "记录项目寄样与签收进度。")}
+    legacy="/samples?legacy=1" render={(campaign, owner) => <CampaignSamples key={owner + campaign.id} campaign={campaign} owner={owner} />} />;
+}
+
+function LegacySamplesPage() {
   const { pick } = useLanguage();
   const os = useOS();
 

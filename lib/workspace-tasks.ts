@@ -9,12 +9,12 @@ export type WorkspaceTask = {
   campaign_id: string | null;
   campaign_name?: string;
   creator_id: string | null;
-  task_type: "creator_follow_up" | "campaign_deadline" | "manual" | "outreach_follow_up" | "outreach_reply" | "negotiation" | "confirmation" | "brief_review";
+  task_type: "creator_follow_up" | "campaign_deadline" | "manual" | "outreach_follow_up" | "outreach_reply" | "negotiation" | "confirmation" | "brief_review" | "sample_content_follow_up";
   priority: TaskPriority;
   status: TaskStatus;
   due_date: string;
   source_kind: "manual" | "system";
-  source_module: "tasks" | "creator_crm" | "campaigns" | "outreach" | "briefs";
+  source_module: "tasks" | "creator_crm" | "campaigns" | "outreach" | "briefs" | "samples";
   source_record_id: string;
   assignee: string | null;
   created_at: string | null;
@@ -37,6 +37,7 @@ export function dateOffset(date: Date, days: number) {
 }
 
 export function taskHref(task: WorkspaceTask) {
+  if (task.source_module === "samples" && task.campaign_id) return "/campaigns/" + encodeURIComponent(task.campaign_id) + "?section=samples&record=" + encodeURIComponent(task.source_record_id);
   if (task.source_module === "outreach" && task.campaign_id) return "/campaigns/" + encodeURIComponent(task.campaign_id) + "?section=outreach&thread=" + encodeURIComponent(task.source_record_id);
   if (task.source_module === "briefs" && task.campaign_id) return "/campaigns/" + encodeURIComponent(task.campaign_id) + "?section=briefs&version=" + encodeURIComponent(task.source_record_id);
   if (task.source_module === "creator_crm") return "/creator-crm/" + encodeURIComponent(task.source_record_id);

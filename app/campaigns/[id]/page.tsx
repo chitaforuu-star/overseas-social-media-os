@@ -22,6 +22,7 @@ import type { CreatorDatabaseRecord } from "@/lib/creator-database-display";
 import { CampaignStorageNotice } from "@/components/os/campaign-storage-notice";
 import { StatusLabel, WorkspacePanel, WorkspaceState } from "@/components/os/ui/workspace-ui";
 import { CampaignTasks } from "@/components/os/campaign-tasks";
+import { CampaignSamples } from "@/components/os/campaign-samples";
 import { label } from "@/lib/workspace-navigation";
 import { CampaignMatching } from "@/components/os/campaign-matching";
 import { CampaignCreatorCrm } from "@/components/os/campaign-creator-crm";
@@ -34,7 +35,7 @@ const campaignTabs = {
   creators: { title: label("Creators", "达人"), href: "" },
   outreach: { title: label("Outreach", "建联"), href: "" },
   briefs: { title: label("Briefs", "简报"), href: "" },
-  samples: { title: label("Samples", "寄样"), href: "/samples" },
+  samples: { title: label("Samples", "寄样"), href: "" },
   content: { title: label("Content", "内容"), href: "/content-hub" },
   tasks: { title: label("Tasks", "任务"), href: "" },
   reports: { title: label("Reports", "报告"), href: "/performance" },
@@ -142,6 +143,7 @@ export default function CampaignDetailPage() {
         </WorkspacePanel>
       </div>}
       {tab === "tasks" && <CampaignTasks campaign={campaign} date={date} />}
+      {tab === "samples" && auth.userId && <CampaignSamples key={auth.userId + campaign.id} campaign={campaign} owner={auth.userId} record={searchParams.get("record")} />}
       {tab === "briefs" && auth.userId && <BriefStudio key={auth.userId + campaign.id} campaign={campaign} owner={auth.userId} initialVersionId={searchParams.get("version")} />}
       {tab === "outreach" && auth.userId && <OutreachCenter key={auth.userId + campaign.id} campaign={campaign} owner={auth.userId} initialThreadId={searchParams.get("thread")} onStatusChanged={center.retry} />}
       {panel.href && <WorkspacePanel title={pick(panel.title)} action={<Link className="os-btn os-btn-text" href={panel.href}>

@@ -27,6 +27,7 @@ const taskTypes = {
   negotiation: label("Negotiation", "议价"),
   confirmation: label("Collaboration confirmation", "确认合作"),
   brief_review: label("Brief review", "简报审核"),
+  sample_content_follow_up: label("Follow up on sample content", "跟进寄样内容"),
 };
 
 export function taskTitle(task: WorkspaceTask, pick: (text: { en: string; zh: string }) => string) {
