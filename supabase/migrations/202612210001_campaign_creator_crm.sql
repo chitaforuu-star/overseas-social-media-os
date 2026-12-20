@@ -22,7 +22,7 @@ create table public.campaign_creator_quotes (
 create index campaign_creator_quotes_history_idx on public.campaign_creator_quotes (campaign_creator_id, user_id, created_at desc, id);
 
 alter table public.campaign_creator_quotes enable row level security;
-revoke all on public.campaign_creator_quotes from anon, public;
+revoke all on public.campaign_creator_quotes from anon, public, authenticated;
 grant select, insert on public.campaign_creator_quotes to authenticated;
 create policy quote_read on public.campaign_creator_quotes for select to authenticated
   using (user_id = (select auth.uid()));

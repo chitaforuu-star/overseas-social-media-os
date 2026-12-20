@@ -9,7 +9,7 @@ import { useWorkspaceData } from "@/components/os/use-workspace-data";
 import { useLanguage } from "@/components/os/language-context";
 import { loadCreatorDatabasePage, type CreatorDatabasePageQuery } from "@/lib/creator-crm-supabase";
 import { databaseTypeOptions, databaseTopicOptions, databaseFormatOptions } from "@/lib/creator-database-display";
-import { creatorCountryFilterAliases } from "@/lib/creator-classification";
+import { normalizeCreatorCountry } from "@/lib/creator-classification";
 import { evaluateCreatorMatch } from "@/lib/creator-matching";
 import { addCampaignCandidates } from "@/lib/campaign-crm";
 import { label } from "@/lib/workspace-navigation";
@@ -38,15 +38,14 @@ export function CampaignMatching({ owner, campaignId, markets, linked, reload }:
   const data = results.status === "ready" ? results.data : undefined;
   const existing = new Set(linked);
   const candidates = Object.entries(selected).filter(([id]) => !existing.has(id));
-  const clean = (value: string) => value.normalize("NFKC").trim().toLowerCase();
-  const allowedMarkets = new Set(markets.flatMap((market) => [market, ...creatorCountryFilterAliases(market)]).map(clean));
+  const allowedMarkets = new Set(markets.map(normalizeCreatorCountry).filter(Boolean));
   const filter = (key: keyof CreatorDatabasePageQuery, value: string) => setDraft((state) => ({ ...state, [key]: value }));
   const select = (key: "platform" | "creatorType" | "status" | "topic" | "format", name: string, options: { value: string; name: string }[]) =>
     <label className="grid gap-1 text-sm">{name}<AppSelect value={draft[key]} onChange={(event) => filter(key, event.target.value)}>
       <option value="">{t("All", "全部")}</option>{options.map(({ value, name }) => <option key={value} value={value}>{name}</option>)}
     </AppSelect></label>;
   const rows = data?.creators.map((creator) => ({
-    creator, match: evaluateCreatorMatch(creator, { ...preferred, marketMatches: allowedMarkets.has(clean(creator.country)) }),
+    creator, match: evaluateCreatorMatch(creator, { ...preferred, marketMatches: allowedMarkets.has(normalizeCreatorCountry(creator.country)) }),
   })).sort((a, b) => b.match.points - a.match.points) ?? [];
 
   async function addSelected() {
@@ -64,7 +63,7 @@ export function CampaignMatching({ owner, campaignId, markets, linked, reload }:
 
   return <WorkspacePanel title={t("Creator Matching", "达人匹配")}>
     <div className="workspace-panel-body space-y-3">
-      <form className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => { event.preventDefault(); setQuery({ ...draft, page: 1 }); }}>
+      <form className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => { event.preventDefault(); setQuery({ ...draft, country: normalizeCreatorCountry(draft.country), page: 1 }); }}>
         <label className="grid gap-1 text-sm">{t("Search creators", "搜索达人")}<AppInput value={draft.search} onChange={(event) => filter("search", event.target.value)} /></label>
         <label className="grid gap-1 text-sm">{t("Country / Market", "国家 / 市场")}<AppInput list="campaign-market-options" value={draft.country} onChange={(event) => filter("country", event.target.value)} />
           <datalist id="campaign-market-options">{markets.map((market) => <option key={market} value={market} />)}</datalist></label>
