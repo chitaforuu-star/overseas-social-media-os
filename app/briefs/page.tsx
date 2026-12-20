@@ -1,6 +1,11 @@
-import { WorkspaceModulePlaceholder } from "@/components/os/workspace-module-placeholder";
+"use client";
+
+import { PageShell } from "@/components/os/page-shell";
+import { CampaignModule } from "@/components/os/campaign-module";
+import { BriefStudio } from "@/components/os/brief-studio";
 
 export default function BriefsPage() {
-  return <WorkspaceModulePlaceholder title={{ en: "Brief Studio", zh: "简报工作室" }}
-    detail={{ en: "Campaign brief drafting, versions, and exports will appear here once connected.", zh: "接入后可在此起草、管理版本并导出项目合作简报。" }} />;
+  return <PageShell title={{ en: "Brief Studio", zh: "简报工作室" }} description={{ en: "Draft, review and export campaign briefs.", zh: "起草、审核和导出项目简报。" }}>
+    <CampaignModule render={(campaign, owner) => <BriefStudio key={owner + campaign.id} campaign={campaign} owner={owner} />} />
+  </PageShell>;
 }
