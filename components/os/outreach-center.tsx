@@ -15,11 +15,11 @@ import { label } from "@/lib/workspace-navigation";
 
 const eventLabels = { draft: label("Draft", "草稿"), sent: label("Sent (manual)", "已发送（手动）"), reply: label("Reply (manual)", "回复（手动）") };
 
-export function OutreachCenter({ campaign, owner, onStatusChanged }: { campaign: CampaignRecordV2; owner: string; onStatusChanged?: () => void }) {
+export function OutreachCenter({ campaign, owner, initialThreadId, onStatusChanged }: { campaign: CampaignRecordV2; owner: string; initialThreadId?: string | null; onStatusChanged?: () => void }) {
   const { pick } = useLanguage();
   const t = (en: string, zh: string) => pick(label(en, zh));
   const [creatorId, setCreatorId] = useState("");
-  const [threadId, setThreadId] = useState("");
+  const [threadOverride, setThreadId] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [template, setTemplate] = useState<OutreachTemplate>("gifted");
   const [language, setLanguage] = useState<"en" | "zh">("en");
@@ -29,11 +29,13 @@ export function OutreachCenter({ campaign, owner, onStatusChanged }: { campaign:
   const [notice, setNotice] = useState("");
   const loadCreators = useCallback((id: string) => loadCampaignCreatorsForUser(id, campaign.id), [campaign.id]);
   const loadThreads = useCallback((id: string) => loadOutreachThreads(id, campaign.id), [campaign.id]);
-  const loadEvents = useCallback((id: string) => threadId ? loadOutreachHistory(id, threadId) : Promise.resolve([]), [threadId]);
   const creators = useWorkspaceData(loadCreators, campaign.id + revision);
   const threads = useWorkspaceData(loadThreads, campaign.id + revision);
+  const requested = threads.status === "ready" ? threads.data.find((item) => item.id === initialThreadId) : undefined;
+  const threadId = threadOverride ?? requested?.id ?? "";
+  const loadEvents = useCallback((id: string) => threadId ? loadOutreachHistory(id, threadId) : Promise.resolve([]), [threadId]);
   const events = useWorkspaceData(loadEvents, threadId + revision);
-  const creator = creators.status === "ready" ? creators.data.find((item) => item.id === creatorId) ?? creators.data[0] : undefined;
+  const creator = creators.status === "ready" ? creators.data.find((item) => item.id === (creatorId || requested?.campaign_creator_id)) ?? creators.data[0] : undefined;
   const threadRows = threads.status === "ready" ? threads.data.filter((item) => item.campaign_creator_id === creator?.id) : [];
   const run = async (action: () => Promise<void>) => {
     setPending(true); setNotice("");

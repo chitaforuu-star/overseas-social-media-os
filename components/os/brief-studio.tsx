@@ -26,7 +26,7 @@ function download(title: string, extension: string, contents: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function BriefStudio({ campaign, owner }: { campaign: CampaignRecordV2; owner: string }) {
+export function BriefStudio({ campaign, owner, initialVersionId }: { campaign: CampaignRecordV2; owner: string; initialVersionId?: string | null }) {
   const { pick } = useLanguage();
   const t = (en: string, zh: string) => pick(label(en, zh));
   const [revision, setRevision] = useState(0);
@@ -41,6 +41,7 @@ export function BriefStudio({ campaign, owner }: { campaign: CampaignRecordV2; o
   const versions = useWorkspaceData(load, `${campaign.id}:${revision}`);
   const rows = versions.status === "ready" ? versions.data : [];
   const current = rows.find((item) => item.id === active?.id) ?? active;
+  const requested = rows.find((item) => item.id === initialVersionId);
   const run = async (action: () => Promise<void>) => {
     setBusy(true); setNotice("");
     try { await action(); setRevision((value) => value + 1); }
@@ -60,6 +61,7 @@ export function BriefStudio({ campaign, owner }: { campaign: CampaignRecordV2; o
   });
   return <WorkspacePanel title={t("Brief Studio", "简报工作室")}>
     <div className="workspace-panel-body space-y-3">
+      {requested && requested.id !== current?.id && <AppButton onClick={() => { open(requested); setPreview(true); }}>{t("Open linked review version", "打开关联审核版本")} · v{requested.version}</AppButton>}
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <label>{t("Brief title", "简报标题")}<AppInput maxLength={240} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
         <label>{t("Brief language", "简报语言")}<AppSelect value={options.language} onChange={(event) => setOptions({ ...options, language: event.target.value as BriefLanguage })}><option value="en">English</option><option value="zh">中文</option></AppSelect></label>

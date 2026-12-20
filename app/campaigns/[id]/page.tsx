@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { ArrowLeft, PencilLine, Plus, Trash2 } from "lucide-react";
 import { useCampaignCenter } from "@/components/os/use-campaign-center";
 import { useLanguage } from "@/components/os/language-context";
@@ -21,9 +21,7 @@ import { loadCreatorDatabasePage } from "@/lib/creator-crm-supabase";
 import type { CreatorDatabaseRecord } from "@/lib/creator-database-display";
 import { CampaignStorageNotice } from "@/components/os/campaign-storage-notice";
 import { StatusLabel, WorkspacePanel, WorkspaceState } from "@/components/os/ui/workspace-ui";
-import { TaskTable } from "@/components/os/workspace-task-views";
-import { campaignDeadlineTasks } from "@/lib/workspace-supabase";
-import { dateOffset, localDateKey } from "@/lib/workspace-tasks";
+import { CampaignTasks } from "@/components/os/campaign-tasks";
 import { label } from "@/lib/workspace-navigation";
 import { CampaignMatching } from "@/components/os/campaign-matching";
 import { CampaignCreatorCrm } from "@/components/os/campaign-creator-crm";
@@ -47,10 +45,13 @@ export default function CampaignDetailPage() {
   const { pick } = useLanguage();
   const auth = useSupabaseAuth();
   const params = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
   const center = useCampaignCenter("detail", params.id);
   const { campaign, campaignCreators, saving, remoteEnabled, addCreator, updateCreator, removeCreator } = center;
   const [search, setSearch] = useState("");
-  const [tab, setTab] = useState<CampaignTab>("overview");
+  const [tabOverride, setTab] = useState<CampaignTab | null>(null);
+  const requestedTab = searchParams.get("section");
+  const tab = tabOverride ?? (requestedTab && Object.hasOwn(campaignTabs, requestedTab) ? requestedTab as CampaignTab : "overview");
   const [creatorView, setCreatorView] = useState<"list" | "board" | "matching">("list");
   const [editingLink, setEditingLink] = useState<string | null>(null);
   const [date] = useState(() => new Date());
@@ -101,7 +102,6 @@ export default function CampaignDetailPage() {
     [copy.campaigns.fields.discountCode, campaign.discountCode],
     [copy.campaigns.fields.notes, campaign.notes],
   ];
-  const taskPreview = campaignDeadlineTasks([campaign], localDateKey(dateOffset(date, 14)));
   const panel = campaignTabs[tab];
   const selectedLink = campaignCreators.find((link) => link.id === editingLink);
   return (
@@ -141,12 +141,9 @@ export default function CampaignDetailPage() {
           </div>
         </WorkspacePanel>
       </div>}
-      {tab === "tasks" && <WorkspacePanel title={pick(panel.title)}>
-        {taskPreview.length ? <TaskTable tasks={taskPreview} today={localDateKey(date)} /> : <WorkspaceState kind="empty" detail={pick(label("No project deadline in this window.", "此时间范围内暂无项目截止事项。"))} />}
-        <p className="os-helper-text px-4 pb-3">{pick(label("This view uses the same campaign deadline as My Tasks.", "此处显示与「我的任务」相同的项目截止日期。"))}</p>
-      </WorkspacePanel>}
-      {tab === "briefs" && auth.userId && <BriefStudio key={auth.userId + campaign.id} campaign={campaign} owner={auth.userId} />}
-      {tab === "outreach" && auth.userId && <OutreachCenter key={auth.userId + campaign.id} campaign={campaign} owner={auth.userId} onStatusChanged={center.retry} />}
+      {tab === "tasks" && <CampaignTasks campaign={campaign} date={date} />}
+      {tab === "briefs" && auth.userId && <BriefStudio key={auth.userId + campaign.id} campaign={campaign} owner={auth.userId} initialVersionId={searchParams.get("version")} />}
+      {tab === "outreach" && auth.userId && <OutreachCenter key={auth.userId + campaign.id} campaign={campaign} owner={auth.userId} initialThreadId={searchParams.get("thread")} onStatusChanged={center.retry} />}
       {panel.href && <WorkspacePanel title={pick(panel.title)} action={<Link className="os-btn os-btn-text" href={panel.href}>
         {pick(label("Open workspace module", "打开全局模块"))}
       </Link>}>
