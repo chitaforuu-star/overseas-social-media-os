@@ -28,12 +28,13 @@ import { label } from "@/lib/workspace-navigation";
 import { CampaignMatching } from "@/components/os/campaign-matching";
 import { CampaignCreatorCrm } from "@/components/os/campaign-creator-crm";
 import { BriefStudio } from "@/components/os/brief-studio";
+import { OutreachCenter } from "@/components/os/outreach-center";
 
 const creatorStatuses = Object.keys(campaignCreatorStatusLabels) as CampaignCreatorStatus[];
 const campaignTabs = {
   overview: { title: label("Overview", "概览"), href: "" },
   creators: { title: label("Creators", "达人"), href: "" },
-  outreach: { title: label("Outreach", "建联"), href: "/outreach" },
+  outreach: { title: label("Outreach", "建联"), href: "" },
   briefs: { title: label("Briefs", "简报"), href: "" },
   samples: { title: label("Samples", "寄样"), href: "/samples" },
   content: { title: label("Content", "内容"), href: "/content-hub" },
@@ -145,6 +146,7 @@ export default function CampaignDetailPage() {
         <p className="os-helper-text px-4 pb-3">{pick(label("This view uses the same campaign deadline as My Tasks.", "此处显示与「我的任务」相同的项目截止日期。"))}</p>
       </WorkspacePanel>}
       {tab === "briefs" && auth.userId && <BriefStudio key={auth.userId + campaign.id} campaign={campaign} owner={auth.userId} />}
+      {tab === "outreach" && auth.userId && <OutreachCenter key={auth.userId + campaign.id} campaign={campaign} owner={auth.userId} onStatusChanged={center.retry} />}
       {panel.href && <WorkspacePanel title={pick(panel.title)} action={<Link className="os-btn os-btn-text" href={panel.href}>
         {pick(label("Open workspace module", "打开全局模块"))}
       </Link>}>
