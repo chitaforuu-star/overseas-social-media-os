@@ -7,15 +7,6 @@ type AppCardProps = {
 };
 
 export function AppCard({ children, className = "", tone = "default" }: AppCardProps) {
-  const toneClass =
-    tone === "pink"
-      ? "bg-[#FFF1F6]"
-      : tone === "purple"
-        ? "bg-[#F5F3FF]"
-        : tone === "muted"
-          ? "bg-[#FAFAFA]"
-          : "bg-white";
-
-  return <section className={`os-card ${toneClass} ${className}`.trim()}>{children}</section>;
+  return <section className={`os-card ${tone === "default" ? "" : "os-card-secondary"} ${className}`.trim()}>{children}</section>;
 }
 

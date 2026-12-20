@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Globe2 } from "lucide-react";
+import Link from "next/link";
 import { useLanguage } from "@/components/os/language-context";
 import { useSupabaseAuth } from "@/components/os/supabase-auth-context";
 import { useRouter } from "next/navigation";
@@ -9,8 +9,9 @@ import { useState } from "react";
 import { AppButton } from "@/components/os/ui/app-button";
 import { PageHeader } from "@/components/os/ui/page-header";
 import { SidebarNav } from "@/components/os/ui/sidebar-nav";
-import { copy } from "@/lib/translations";
 import type { BilingualText } from "@/lib/translations";
+import { useWorkspaceChrome, WorkspaceNavControls } from "@/components/os/workspace-chrome";
+import { label } from "@/lib/workspace-navigation";
 
 export function PageShell({
   children,
@@ -27,32 +28,32 @@ export function PageShell({
   const auth = useSupabaseAuth();
   const router = useRouter();
   const [accountOpen, setAccountOpen] = useState(false);
+  const { collapsed } = useWorkspaceChrome();
   const pageTitle = typeof title === "string" ? title : pick(title);
   const pageDescription = typeof description === "string" ? description : pick(description);
 
   return (
-    <main className="min-h-screen bg-[#F7F7F8] text-[#111827]">
-      <header className="sticky top-0 z-20 border-b border-[#E5E7EB] bg-white/95 backdrop-blur">
-        <div className="os-content-width flex items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6B7280]">
-              {pick(copy.appName)}
-            </p>
-            <p className="truncate text-sm text-[#6B7280]">{pick(copy.appIntro)}</p>
+    <div className="workspace-shell">
+      <header className="workspace-topbar">
+        <div className="workspace-topbar-inner">
+          <div className="flex min-w-0 items-center gap-2">
+            <WorkspaceNavControls />
+            <Link href="/" className="workspace-brand">
+              <span className="workspace-brand-mark" aria-hidden="true">OS</span>
+              <span className="truncate">{pick(label("Agency Workspace", "营销工作台"))}</span>
+            </Link>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="hidden items-center gap-2 text-sm text-[#6B7280] sm:inline-flex">
-              <Globe2 className="h-4 w-4" />
-              {pick(copy.common.language)}
-            </span>
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <AppButton
               variant={locale === "zh" ? "primary" : "secondary"}
+              aria-pressed={locale === "zh"}
               onClick={() => setLocale("zh")}
             >
               中文
             </AppButton>
             <AppButton
               variant={locale === "en" ? "primary" : "secondary"}
+              aria-pressed={locale === "en"}
               onClick={() => setLocale("en")}
             >
               EN
@@ -62,12 +63,14 @@ export function PageShell({
                 <AppButton
                   variant="secondary"
                   aria-label={pick({ zh: "账号菜单", en: "Account menu" })}
+                  aria-expanded={accountOpen}
+                  className="workspace-account"
                   onClick={() => setAccountOpen((open) => !open)}
                 >
                   {auth.session.user.email?.split("@")[0] ?? pick({ zh: "账号", en: "Account" })}
                 </AppButton>
                 {accountOpen ? (
-                  <div className="absolute right-0 top-full z-30 mt-2 min-w-[150px] rounded-xl border border-[#E5E7EB] bg-white p-2 shadow-lg">
+                  <div className="workspace-account-menu">
                     <button
                       type="button"
                       className="w-full rounded-lg px-3 py-2 text-left text-sm text-[#111827] hover:bg-[#F3F4F6]"
@@ -86,22 +89,12 @@ export function PageShell({
         </div>
       </header>
 
-      <section className="os-content-width px-4 py-6 sm:px-6 lg:px-8">
-        <div className="grid gap-6 lg:grid-cols-[248px_minmax(0,1fr)]">
-          <aside className="hidden self-start lg:sticky lg:top-[76px] lg:block lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto">
-            <div className="os-card p-3">
-              <SidebarNav />
-            </div>
+      <div className={collapsed ? "workspace-frame is-compact" : "workspace-frame"}>
+          <aside id="workspace-sidebar" className="workspace-sidebar">
+            <SidebarNav collapsed={collapsed} />
           </aside>
-
-          <div className="space-y-5">
-            <div className="block lg:hidden">
-              <div className="os-card p-3">
-                <SidebarNav />
-              </div>
-            </div>
-
-            <div className="os-card p-5">
+          <main className="workspace-content">
+            <div className="workspace-page-heading">
               <PageHeader
                 title={pageTitle}
                 description={pageDescription}
@@ -110,9 +103,8 @@ export function PageShell({
             </div>
 
             {children}
-          </div>
-        </div>
-      </section>
-    </main>
+          </main>
+      </div>
+    </div>
   );
 }

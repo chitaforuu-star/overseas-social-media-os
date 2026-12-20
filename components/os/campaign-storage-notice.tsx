@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSyncExternalStore } from "react";
 import { useLanguage } from "@/components/os/language-context";
 import { AppButton } from "@/components/os/ui/app-button";
 import { useOS } from "@/components/os/os-context";
@@ -27,10 +28,13 @@ export function CampaignStorageNotice({ loading, error, needsLogin, remoteEnable
   );
 }
 
+const subscribeToHydration = () => () => {};
+
 export function LegacyCampaigns() {
   const { state } = useOS();
   const { pick } = useLanguage();
-  if (!state.campaigns.length) return null;
+  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
+  if (!hydrated || !state.campaigns.length) return null;
   return (
     <details className="rounded-xl border border-[#E5E7EB] bg-white p-4 text-sm">
       <summary className="cursor-pointer font-medium">{pick(copy.campaigns.legacyTitle)}</summary>

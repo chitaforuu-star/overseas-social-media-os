@@ -1,5 +1,5 @@
-import { HomePage } from "@/components/os/home-page";
+import { WorkspaceOverview } from "@/components/os/workspace-overview";
 
 export default function Page() {
-  return <HomePage />;
+  return <WorkspaceOverview />;
 }

@@ -74,3 +74,16 @@ export const campaignStatusLabels: Record<CampaignCenterStatus, CampaignStatus> 
   paused: "Paused",
   completed: "Completed",
 };
+
+export const campaignCreatorStatusLabels: Record<CampaignCreatorStatus, { en: string; zh: string }> = {
+  identified: { en: "Identified", zh: "已选定" },
+  contacted: { en: "Contacted", zh: "已联系" },
+  negotiating: { en: "Negotiating", zh: "洽谈中" },
+  contracted: { en: "Contracted", zh: "已签约" },
+  in_production: { en: "In production", zh: "制作中" },
+  awaiting_content: { en: "Awaiting content", zh: "等待内容" },
+  delivered: { en: "Delivered", zh: "已交付" },
+  approved: { en: "Approved", zh: "已通过" },
+  rejected: { en: "Rejected", zh: "未通过" },
+  completed: { en: "Completed", zh: "已完成" },
+};

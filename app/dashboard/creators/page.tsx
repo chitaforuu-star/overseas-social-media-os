@@ -404,7 +404,7 @@ export default function CreatorDatabasePage() {
         <SectionHeader
           title="Creator Import"
           description="Upload a CSV or XLSX to parse, normalize, validate, and preview rows. Uploading never writes to Supabase."
-          action={<FileSpreadsheet className="h-5 w-5 text-[#7546E8]" />}
+          action={<FileSpreadsheet aria-hidden="true" className="h-5 w-5 text-neutral-600" />}
         />
         {analyzing ? <p className="mt-3 text-sm">Parsing file / Checking existing creators…</p> : null}
         {importError ? <p role="alert" className="mt-3 text-sm text-red-700">{importError}</p> : null}
@@ -566,7 +566,7 @@ export default function CreatorDatabasePage() {
             <span className="sr-only">{pick(copy.common.search)}</span>
             <AppInput value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder={locale === "zh" ? "搜索达人、账号、国家、邮箱或备注" : "Search creator, handle, country, email or notes"} />
           </label>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4" data-testid="core-filters">
+          <div className="workspace-filter-bar" data-testid="core-filters">
           <AppSelect aria-label="Platform" value={platformFilter} onChange={(event) => { setPlatformFilter(event.target.value); setPage(1); }}>
             <option value="">{formatFilterOption(filterLabels.platform, filterLabels.all)}</option>
             {platformOptions.map((option) => (
@@ -623,7 +623,7 @@ export default function CreatorDatabasePage() {
             </AppSelect>
           </div> : null}
           <div className="flex flex-wrap items-center gap-2">
-          <AppSelect value={sortKey} onChange={(event) => { setSortKey(event.target.value as SortKey); setPage(1); }}>
+          <AppSelect className="workspace-sort-input" aria-label={locale === "zh" ? "排序字段" : "Sort field"} value={sortKey} onChange={(event) => { setSortKey(event.target.value as SortKey); setPage(1); }}>
             <option value="creatorName">Sort: Creator</option>
             <option value="platform">Sort: Platform</option>
             <option value="country">Sort: Country</option>
@@ -649,13 +649,13 @@ export default function CreatorDatabasePage() {
           </div>
         ) : null}
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="workspace-pagination mt-4">
           <span className="os-mini-tag">{totalCount.toLocaleString()} creators</span>
           <span className="os-helper-text">
             {selectedCount > 0 ? `${selectedCount} selected` : "No selection"}
           </span>
           <span className="os-helper-text">{firstVisibleRow.toLocaleString()}–{lastVisibleRow.toLocaleString()} of {totalCount.toLocaleString()}</span>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="workspace-pagination-controls">
             <span className="os-helper-text">Rows</span>
             <AppSelect value={String(pageSize)} onChange={(event) => { setPageSize(Number(event.target.value) as 50 | 100); setPage(1); }} aria-label="Rows per page">
               <option value="50">50</option>
@@ -677,7 +677,7 @@ export default function CreatorDatabasePage() {
           </div>
         ) : (
           <HorizontalScrollArea className="mt-4 rounded-2xl border border-[#E5E7EB] bg-white" scrollClassName="rounded-2xl">
-            <table className="os-table min-w-[1080px]">
+            <table className="os-table workspace-creator-table min-w-[960px]">
               <thead>
                 <tr>
                   <th className="os-table-sticky-select">

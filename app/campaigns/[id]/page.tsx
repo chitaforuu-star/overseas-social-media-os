@@ -16,12 +16,28 @@ import { AppInput } from "@/components/os/ui/app-input";
 import { AppSelect } from "@/components/os/ui/app-select";
 import { SectionHeader } from "@/components/os/ui/section-header";
 import { copy, type BilingualText } from "@/lib/translations";
-import { campaignStatusLabels, type CampaignCreatorStatus } from "@/lib/campaign-types";
+import { campaignStatusLabels, campaignCreatorStatusLabels, type CampaignCreatorStatus } from "@/lib/campaign-types";
 import { loadCreatorDatabasePage } from "@/lib/creator-crm-supabase";
 import type { CreatorDatabaseRecord } from "@/lib/creator-database-display";
 import { CampaignStorageNotice } from "@/components/os/campaign-storage-notice";
+import { StatusLabel, WorkspacePanel, WorkspaceState } from "@/components/os/ui/workspace-ui";
+import { TaskTable } from "@/components/os/workspace-task-views";
+import { campaignDeadlineTasks } from "@/lib/workspace-supabase";
+import { dateOffset, localDateKey } from "@/lib/workspace-tasks";
+import { label } from "@/lib/workspace-navigation";
 
-const creatorStatuses: CampaignCreatorStatus[] = ["identified", "contacted", "negotiating", "contracted", "in_production", "awaiting_content", "delivered", "approved", "rejected", "completed"];
+const creatorStatuses = Object.keys(campaignCreatorStatusLabels) as CampaignCreatorStatus[];
+const campaignTabs = {
+  overview: { title: label("Overview", "概览"), href: "" },
+  creators: { title: label("Creators", "达人"), href: "" },
+  outreach: { title: label("Outreach", "建联"), href: "/outreach" },
+  briefs: { title: label("Briefs", "简报"), href: "/briefs" },
+  samples: { title: label("Samples", "寄样"), href: "/samples" },
+  content: { title: label("Content", "内容"), href: "/content-hub" },
+  tasks: { title: label("Tasks", "任务"), href: "" },
+  reports: { title: label("Reports", "报告"), href: "/performance" },
+} as const;
+type CampaignTab = keyof typeof campaignTabs;
 
 export default function CampaignDetailPage() {
   const { pick } = useLanguage();
@@ -30,6 +46,8 @@ export default function CampaignDetailPage() {
   const center = useCampaignCenter("detail", params.id);
   const { campaign, campaignCreators, saving, remoteEnabled, addCreator, updateCreator, removeCreator } = center;
   const [search, setSearch] = useState("");
+  const [tab, setTab] = useState<CampaignTab>("overview");
+  const [date] = useState(() => new Date());
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<{ key: string; creators: CreatorDatabaseRecord[]; total: number; error?: string }>();
   const [actionError, setActionError] = useState<string | null>(null);
@@ -39,7 +57,7 @@ export default function CampaignDetailPage() {
 
   useEffect(() => {
     const owner = auth.userId;
-    if (!remoteEnabled || !owner || !search.trim()) return;
+    if (tab !== "creators" || !remoteEnabled || !owner || !search.trim()) return;
     let active = true;
     const timer = window.setTimeout(() => {
       void loadCreatorDatabasePage(owner, { page, pageSize: 50, search, platform: "", country: "", creatorType: "", status: "", sortKey: "creatorName", sortDirection: "asc" })
@@ -47,7 +65,7 @@ export default function CampaignDetailPage() {
         .catch((cause: Error) => { if (active) setResult({ key: queryKey, creators: [], total: 0, error: cause.message }); });
     }, 250);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [auth.userId, remoteEnabled, search, page, queryKey]);
+  }, [auth.userId, remoteEnabled, search, page, queryKey, tab]);
 
   const runAction = async (action: () => Promise<unknown>) => { setActionError(null); try { await action(); } catch (cause) { setActionError(cause instanceof Error ? cause.message : "Action failed."); } };
 
@@ -61,9 +79,7 @@ export default function CampaignDetailPage() {
   );
 
   const overviewItems: Array<[BilingualText, string | undefined]> = [
-    [copy.campaigns.fields.campaignName, campaign.name],
     [copy.campaigns.fields.client, campaign.clientName],
-    [copy.campaigns.fields.objective, campaign.objective],
     [copy.campaigns.fields.targetMarket, campaign.targetMarkets.join(", ")],
     [copy.campaigns.fields.status, pick(copy.campaigns.status[campaignStatusLabels[campaign.status]])],
     [copy.campaigns.fields.budget, campaign.budgetAmount === null ? "" : `${campaign.budgetCurrency} ${campaign.budgetAmount}`],
@@ -71,6 +87,7 @@ export default function CampaignDetailPage() {
     [copy.campaigns.fields.endDate, campaign.endDate],
   ];
   const briefItems: Array<[BilingualText, string | undefined]> = [
+    [copy.campaigns.fields.objective, campaign.objective],
     [copy.campaigns.fields.productSummary, campaign.productSummary],
     [copy.campaigns.fields.productMaterials, campaign.productMaterials],
     [copy.campaigns.fields.deliveryRequirements, campaign.deliveryRequirements],
@@ -78,15 +95,55 @@ export default function CampaignDetailPage() {
     [copy.campaigns.fields.discountCode, campaign.discountCode],
     [copy.campaigns.fields.notes, campaign.notes],
   ];
+  const taskPreview = campaignDeadlineTasks([campaign], localDateKey(dateOffset(date, 14)));
+  const panel = campaignTabs[tab];
   return (
-    <PageShell title={campaign.name || pick(copy.campaigns.title)} description={pick(copy.campaigns.description)} headerAction={<div className="flex flex-wrap gap-2"><Link href="/campaigns"><AppButton variant="secondary" iconLeft={<ArrowLeft className="h-4 w-4" />}>{pick(copy.actions.back)}</AppButton></Link><Link href={`/campaigns/new?id=${campaign.id}`}><AppButton variant="secondary" iconLeft={<PencilLine className="h-4 w-4" />}>{pick(copy.actions.edit)}</AppButton></Link></div>}>
+    <PageShell title={campaign.name || pick(copy.campaigns.title)} description={campaign.clientName ?? ""}
+      headerAction={<div className="flex flex-wrap gap-2">
+        <Link href="/campaigns" className="os-btn os-btn-secondary"><ArrowLeft size={15} />{pick(copy.actions.back)}</Link>
+        <Link href={`/campaigns/new?id=${campaign.id}`} className="os-btn os-btn-primary"><PencilLine size={15} />{pick(copy.actions.edit)}</Link>
+      </div>}>
       <Breadcrumb items={[{ label: pick(copy.nav.dashboard), href: "/" }, { label: pick(copy.nav.campaigns), href: "/campaigns" }, { label: campaign.name || pick(copy.campaigns.title) }]} />
-      {actionError ? <p className="mb-4 text-sm text-red-600">{actionError}</p> : null}
-      <section className="grid gap-4 xl:grid-cols-2">
-        <AppCard className="p-5"><SectionHeader title={pick(copy.campaigns.overviewTitle)} description={pick(copy.campaigns.overviewDescription)} /><div className="mt-4 grid gap-3 sm:grid-cols-2">{overviewItems.map(([label, value]) => <div key={label.en} className="rounded-2xl border border-[#E5E7EB] bg-[#FAFAFA] p-4"><p className="os-helper-text">{pick(label)}</p><p className="mt-1 text-sm text-[#111827]">{value || "—"}</p></div>)}</div></AppCard>
-        <AppCard className="p-5"><SectionHeader title={pick(copy.campaigns.briefTitle)} description={pick(copy.campaigns.briefDescription)} /><div className="mt-4 space-y-3">{briefItems.map(([label, value]) => <div key={label.en} className="rounded-2xl border border-[#E5E7EB] bg-[#FAFAFA] p-4"><p className="os-helper-text">{pick(label)}</p><p className="mt-1 whitespace-pre-wrap text-sm text-[#111827]">{value || "—"}</p></div>)}</div></AppCard>
-      </section>
-      <AppCard className="mt-4 p-5"><SectionHeader title={pick(copy.campaigns.creatorsTitle)} description={pick(copy.campaigns.creatorsDescription)} />
+      <dl className="workspace-panel grid grid-cols-2 gap-4 p-4 sm:grid-cols-3 xl:grid-cols-6">
+        {overviewItems.map(([field, value]) => <div key={field.en} className="min-w-0">
+          <dt className="os-helper-text">{pick(field)}</dt>
+          <dd className="mt-1 break-words font-medium">{field === copy.campaigns.fields.status
+            ? <StatusLabel tone={campaign.status === "completed" ? "success" : "neutral"}>{value}</StatusLabel>
+            : value || pick(label("Not set", "未设置"))}</dd>
+        </div>)}
+      </dl>
+      <div className="workspace-tabs" role="group" aria-label={pick(label("Campaign sections", "项目模块"))}>
+        {(Object.keys(campaignTabs) as CampaignTab[]).map((key) => <button key={key} className="workspace-tab" type="button"
+          aria-pressed={tab === key} onClick={() => setTab(key)}>{pick(campaignTabs[key].title)}</button>)}
+      </div>
+      {actionError ? <p role="alert" className="text-sm text-red-700">{actionError}</p> : null}
+      {tab === "overview" && <div className="grid gap-4 lg:grid-cols-[1.45fr_1fr]">
+        <WorkspacePanel title={pick(copy.campaigns.briefTitle)}>
+          <dl className="workspace-panel-body grid grid-cols-1 gap-4 sm:grid-cols-2">{briefItems.map(([field, value]) => <div key={field.en} className="min-w-0 border-b border-[var(--os-border)] pb-2">
+            <dt className="os-helper-text">{pick(field)}</dt><dd className="mt-1 whitespace-pre-wrap break-words">{value || pick(label("Not set", "未设置"))}</dd>
+          </div>)}</dl>
+        </WorkspacePanel>
+        <WorkspacePanel title={pick(label("Campaign Progress", "项目进度"))}>
+          <div className="workspace-panel-body space-y-2">
+            <p><span className="workspace-mono font-semibold">{campaignCreators.length}</span> {pick(label("linked creators", "位关联达人"))}</p>
+            {creatorStatuses.map((status) => {
+              const count = campaignCreators.filter((link) => link.projectStatus === status).length;
+              return count > 0 && <p key={status} className="flex justify-between gap-2"><StatusLabel>{pick(campaignCreatorStatusLabels[status])}</StatusLabel><span className="workspace-mono">{count}</span></p>;
+            })}
+            <p className="os-helper-text">{pick(label("Progress is shown by creator status.", "进度按项目达人状态展示。"))}</p>
+          </div>
+        </WorkspacePanel>
+      </div>}
+      {tab === "tasks" && <WorkspacePanel title={pick(panel.title)}>
+        {taskPreview.length ? <TaskTable tasks={taskPreview} today={localDateKey(date)} /> : <WorkspaceState kind="empty" detail={pick(label("No project deadline in this window.", "此时间范围内暂无项目截止事项。"))} />}
+        <p className="os-helper-text px-4 pb-3">{pick(label("This view uses the same campaign deadline as My Tasks.", "此处显示与「我的任务」相同的项目截止日期。"))}</p>
+      </WorkspacePanel>}
+      {panel.href && <WorkspacePanel title={pick(panel.title)} action={<Link className="os-btn os-btn-text" href={panel.href}>
+        {pick(label("Open workspace module", "打开全局模块"))}
+      </Link>}>
+        <WorkspaceState kind="unconfigured" detail={pick(label("Campaign-linked records are not configured for this module.", "此模块尚未接入项目维度的数据。"))} />
+      </WorkspacePanel>}
+      {tab === "creators" && <AppCard className="p-4"><SectionHeader title={pick(copy.campaigns.creatorsTitle)} description={pick(copy.campaigns.creatorsDescription)} />
         <div className="mt-4 space-y-3">
           <AppInput aria-label={pick(copy.campaigns.creatorSearchPlaceholder)} value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
@@ -107,8 +164,8 @@ export default function CampaignDetailPage() {
             <AppButton disabled={!current || page * 50 >= current.total} onClick={() => setPage(page + 1)}>{pick({ zh: "下一页", en: "Next" })}</AppButton>
           </div>}
         </div>
-        {campaignCreators.length === 0 ? <p className="mt-4 text-sm text-[#6B7280]">{pick(copy.campaigns.noCreators)}</p> : <div className="mt-4 overflow-x-auto"><table className="os-table min-w-[900px]"><thead><tr><th>{pick(copy.campaigns.creatorColumn)}</th><th>{pick(copy.campaigns.fields.platform)}</th><th>{pick(copy.campaigns.projectStatus)}</th><th>{pick(copy.campaigns.fields.rate)}</th><th>{pick(copy.campaigns.fields.nextStep)}</th><th>{pick(copy.campaigns.fields.actions)}</th></tr></thead><tbody>{campaignCreators.map((link) => <tr key={link.id}><td>{link.creator?.creatorName || link.creatorId}</td><td>{link.creator?.platform || "—"}</td><td><AppSelect aria-label={pick(copy.campaigns.projectStatus)} disabled={saving} value={link.projectStatus} onChange={(e) => void runAction(() => updateCreator(link.id, { projectStatus: e.target.value as CampaignCreatorStatus }))}>{creatorStatuses.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}</AppSelect></td><td>{link.agreedRate || link.proposedRate || "—"}</td><td>{link.nextStep || "—"}</td><td><AppButton variant="text" disabled={saving} iconLeft={<Trash2 className="h-4 w-4" />} onClick={() => void runAction(() => removeCreator(link.id))}>{pick(copy.campaigns.unlinkCreator)}</AppButton></td></tr>)}</tbody></table></div>}
-      </AppCard>
+        {campaignCreators.length === 0 ? <p className="mt-4 text-sm text-[#6B7280]">{pick(copy.campaigns.noCreators)}</p> : <div className="mt-4 overflow-x-auto"><table className="os-table min-w-[900px]"><thead><tr><th>{pick(copy.campaigns.creatorColumn)}</th><th>{pick(copy.campaigns.fields.platform)}</th><th>{pick(copy.campaigns.projectStatus)}</th><th>{pick(copy.campaigns.fields.rate)}</th><th>{pick(copy.campaigns.fields.nextStep)}</th><th>{pick(copy.campaigns.fields.actions)}</th></tr></thead><tbody>{campaignCreators.map((link) => <tr key={link.id}><td>{link.creator?.creatorName || link.creatorId}</td><td>{link.creator?.platform || "—"}</td><td><AppSelect aria-label={pick(copy.campaigns.projectStatus)} disabled={saving} value={link.projectStatus} onChange={(e) => void runAction(() => updateCreator(link.id, { projectStatus: e.target.value as CampaignCreatorStatus }))}>{creatorStatuses.map((status) => <option key={status} value={status}>{pick(campaignCreatorStatusLabels[status])}</option>)}</AppSelect></td><td>{link.agreedRate || link.proposedRate || "—"}</td><td>{link.nextStep || "—"}</td><td><AppButton variant="text" disabled={saving} iconLeft={<Trash2 className="h-4 w-4" />} onClick={() => void runAction(() => removeCreator(link.id))}>{pick(copy.campaigns.unlinkCreator)}</AppButton></td></tr>)}</tbody></table></div>}
+      </AppCard>}
     </PageShell>
   );
 }
