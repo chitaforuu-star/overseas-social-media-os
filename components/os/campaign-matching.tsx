@@ -7,10 +7,10 @@ import { AppSelect } from "@/components/os/ui/app-select";
 import { StatusLabel, WorkspacePanel, WorkspaceState } from "@/components/os/ui/workspace-ui";
 import { useWorkspaceData } from "@/components/os/use-workspace-data";
 import { useLanguage } from "@/components/os/language-context";
-import { loadCreatorDatabasePage, type CreatorDatabasePageQuery } from "@/lib/creator-crm-supabase";
+import type { CreatorDatabasePageQuery } from "@/lib/creator-crm-supabase";
 import { databaseTypeOptions, databaseTopicOptions, databaseFormatOptions } from "@/lib/creator-database-display";
 import { normalizeCreatorCountry } from "@/lib/creator-classification";
-import { evaluateCreatorMatch } from "@/lib/creator-matching";
+import { listMatchPresets, loadMatchCandidates, rankCreators, saveMatchPreset } from "@/lib/match-presets";
 import { addCampaignCandidates } from "@/lib/campaign-crm";
 import { label } from "@/lib/workspace-navigation";
 import { copy } from "@/lib/translations";
@@ -33,20 +33,29 @@ export function CampaignMatching({ owner, campaignId, markets, linked, reload }:
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState("");
-  const loader = useCallback((userId: string) => loadCreatorDatabasePage(userId, query), [query]);
-  const results = useWorkspaceData(loader, JSON.stringify(query));
+  const [presetName, setPresetName] = useState("");
+  const [presetRevision, setPresetRevision] = useState(0);
+  const loadPresets = useCallback((userId: string) => listMatchPresets(userId, campaignId), [campaignId]);
+  const presets = useWorkspaceData(loadPresets, campaignId + ":" + presetRevision);
+  const loader = useCallback(() => rankCreators(campaignId, markets, query, preferred), [campaignId, markets, query, preferred]);
+  const results = useWorkspaceData(loader, JSON.stringify([query, preferred]));
   const data = results.status === "ready" ? results.data : undefined;
   const existing = new Set(linked);
   const candidates = Object.entries(selected).filter(([id]) => !existing.has(id));
-  const allowedMarkets = new Set(markets.map(normalizeCreatorCountry).filter(Boolean));
   const filter = (key: keyof CreatorDatabasePageQuery, value: string) => setDraft((state) => ({ ...state, [key]: value }));
   const select = (key: "platform" | "creatorType" | "status" | "topic" | "format", name: string, options: { value: string; name: string }[]) =>
     <label className="grid gap-1 text-sm">{name}<AppSelect value={draft[key]} onChange={(event) => filter(key, event.target.value)}>
       <option value="">{t("All", "全部")}</option>{options.map(({ value, name }) => <option key={value} value={value}>{name}</option>)}
     </AppSelect></label>;
-  const rows = data?.creators.map((creator) => ({
-    creator, match: evaluateCreatorMatch(creator, { ...preferred, marketMatches: allowedMarkets.has(normalizeCreatorCountry(creator.country)) }),
-  })).sort((a, b) => b.match.points - a.match.points) ?? [];
+  const rows = data?.rows ?? [];
+
+  async function presetAction(action: () => Promise<void>) {
+    setPending(true);
+    setFeedback("");
+    try { await action(); }
+    catch (error) { setFeedback(error instanceof Error ? error.message : String(error)); }
+    finally { setPending(false); }
+  }
 
   async function addSelected() {
     setPending(true);
@@ -63,6 +72,27 @@ export function CampaignMatching({ owner, campaignId, markets, linked, reload }:
 
   return <WorkspacePanel title={t("Creator Matching", "达人匹配")}>
     <div className="workspace-panel-body space-y-3">
+      <div className="grid gap-2 sm:grid-cols-3">
+        <label>{t("Preset name", "方案名称")}<AppInput maxLength={120} value={presetName} onChange={(event) => setPresetName(event.target.value)} /></label>
+        <AppButton className="self-end" disabled={pending || !presetName.trim()} onClick={() => void presetAction(async () => {
+          const name = presetName.trim();
+          if (presets.status === "ready" && presets.data.some((item) => item.name === name) && !window.confirm(t("Replace this saved matching preset?", "更新同名匹配方案？"))) return;
+          await saveMatchPreset(campaignId, name, { ...draft, country: normalizeCreatorCountry(draft.country), page: 1 }, preferred, Object.keys(selected));
+          setPresetRevision((revision) => revision + 1);
+          setFeedback(t("Matching preset saved.", "匹配方案已保存。"));
+        })}>{t("Save matching preset", "保存匹配方案")}</AppButton>
+        <label>{t("Load saved preset", "载入已保存方案")}<AppSelect value="" disabled={pending || presets.status !== "ready"}
+          onChange={(event) => {
+            const preset = presets.status === "ready" ? presets.data.find((item) => item.id === event.target.value) : undefined;
+            if (!preset) return;
+            void presetAction(async () => {
+              const saved = await loadMatchCandidates(owner, preset.id);
+              setDraft({ ...defaults, ...preset.filters, page: 1 }); setQuery({ ...defaults, ...preset.filters, page: 1 });
+              setPreferred(preset.weights); setPresetName(preset.name); setSelected(saved);
+            });
+          }}><option value="">{t("Select a preset", "选择方案")}</option>
+          {presets.status === "ready" && presets.data.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</AppSelect></label>
+      </div>
       <form className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => { event.preventDefault(); setQuery({ ...draft, country: normalizeCreatorCountry(draft.country), page: 1 }); }}>
         <label className="grid gap-1 text-sm">{t("Search creators", "搜索达人")}<AppInput value={draft.search} onChange={(event) => filter("search", event.target.value)} /></label>
         <label className="grid gap-1 text-sm">{t("Country / Market", "国家 / 市场")}<AppInput list="campaign-market-options" value={draft.country} onChange={(event) => filter("country", event.target.value)} />
@@ -76,7 +106,7 @@ export function CampaignMatching({ owner, campaignId, markets, linked, reload }:
       </form>
       <details>
         <summary className="cursor-pointer font-medium">{t("Matching score settings", "匹配评分设置")}</summary>
-        <p className="os-helper-text mt-2">{t("Filters run across the entire creator database. Scores rank results within each page.", "筛选覆盖整个达人库，评分用于当前页内排序。")}</p>
+        <p className="os-helper-text mt-2">{t("Matching scores order all eligible creators before pagination.", "全部符合筛选的达人先按评分排序，再分页。")}</p>
         <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           <label>{t("Preferred platform", "偏好平台")}<AppSelect value={preferred.platform} onChange={(event) => setPreferred({ ...preferred, platform: event.target.value })}>
             <option value="">{t("None", "无")}</option>{platforms.map((value) => <option key={value}>{value}</option>)}
@@ -102,17 +132,17 @@ export function CampaignMatching({ owner, campaignId, markets, linked, reload }:
       {results.status !== "ready" ? <WorkspaceState kind={results.status} /> : !rows.length ? <WorkspaceState kind="empty" /> :
         <div className="overflow-auto"><table className="workspace-table">
           <thead><tr><th>{t("Select", "选择")}</th><th>{t("Creator", "达人")}</th><th>{t("Score and reasons", "评分与原因")}</th><th>{t("Missing data", "缺失数据")}</th></tr></thead>
-          <tbody>{rows.map(({ creator, match }) => <tr key={creator.id}>
-            <td><input type="checkbox" aria-label={creator.creatorName || creator.id} disabled={existing.has(creator.id) || pending}
+          <tbody>{rows.map((creator) => <tr key={creator.id}>
+            <td><input type="checkbox" aria-label={creator.name || creator.id} disabled={existing.has(creator.id) || pending}
               checked={existing.has(creator.id) || Boolean(selected[creator.id])}
               onChange={(event) => {
                 const checked = event.target.checked;
-                setSelected((items) => { const next = { ...items }; if (checked) next[creator.id] = creator.creatorName || creator.id; else delete next[creator.id]; return next; });
+                setSelected((items) => { const next = { ...items }; if (checked) next[creator.id] = creator.name || creator.id; else delete next[creator.id]; return next; });
               }} /></td>
-            <td>{creator.creatorName || creator.id} <span className="os-helper-text">{[creator.platform, creator.country].filter(Boolean).join(" / ")}</span>
+            <td>{creator.name || creator.id} <span className="os-helper-text">{[creator.platform, creator.country].filter(Boolean).join(" / ")}</span>
               {existing.has(creator.id) && <StatusLabel>{t("Already linked", "已关联")}</StatusLabel>}</td>
-            <td>{match.maximum ? `${match.points}/${match.maximum}` : "·"} {match.reasons.map((key) => pick(signals[key as keyof typeof signals])).join(", ")}</td>
-            <td>{match.missing.map((key) => pick(signals[key as keyof typeof signals])).join(", ") || "·"}</td>
+            <td>{creator.maximum ? `${creator.points}/${creator.maximum}` : "·"} {creator.reasons.map((key) => pick(signals[key as keyof typeof signals])).join(", ")}</td>
+            <td>{creator.missing.map((key) => pick(signals[key as keyof typeof signals])).join(", ") || "·"}</td>
           </tr>)}</tbody>
         </table></div>}
       <div className="flex flex-wrap items-center gap-2">

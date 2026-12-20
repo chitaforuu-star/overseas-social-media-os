@@ -8,7 +8,7 @@ import { StatusLabel, WorkspacePanel, WorkspaceState } from "@/components/os/ui/
 import { useWorkspaceData } from "@/components/os/use-workspace-data";
 import { useLanguage } from "@/components/os/language-context";
 import { briefFormats, briefPlatforms, briefHtml, generateBrief, type BriefFormat, type BriefLanguage } from "@/lib/brief-templates";
-import { loadBriefVersions, saveBriefVersion, setBriefReview, type BriefVersion } from "@/lib/brief-store";
+import { loadBriefMaterials, saveBriefMaterial, loadBriefVersions, saveBriefVersion, setBriefReview, type BriefVersion } from "@/lib/brief-store";
 import type { CampaignRecordV2 } from "@/lib/campaign-types";
 import { label } from "@/lib/workspace-navigation";
 
@@ -37,6 +37,12 @@ export function BriefStudio({ campaign, owner, initialVersionId }: { campaign: C
   const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [materials, setMaterials] = useState<Partial<Record<BriefLanguage, string>>>({});
+  const [materialRevision, setMaterialRevision] = useState(0);
+  const materialsLoader = useCallback((id: string) => loadBriefMaterials(id, campaign.id), [campaign.id]);
+  const storedMaterials = useWorkspaceData(materialsLoader, campaign.id + ":" + materialRevision);
+  const material = (language: BriefLanguage) => materials[language] ?? (storedMaterials.status === "ready"
+    ? storedMaterials.data.find((row) => row.language === language)?.material ?? "" : "");
   const load = useCallback((id: string) => loadBriefVersions(id, campaign.id), [campaign.id]);
   const versions = useWorkspaceData(load, `${campaign.id}:${revision}`);
   const rows = versions.status === "ready" ? versions.data : [];
@@ -69,11 +75,26 @@ export function BriefStudio({ campaign, owner, initialVersionId }: { campaign: C
         <label>{t("Content format", "内容形式")}<AppSelect value={options.format} onChange={(event) => setOptions({ ...options, format: event.target.value as BriefFormat })}>{Object.entries(briefFormats).map(([key, value]) => <option key={key} value={key}>{pick(value)}</option>)}</AppSelect></label>
       </div>
       <label className="block">{t("Key selling points", "核心卖点")}<AppInput value={options.sellingPoints} onChange={(event) => setOptions({ ...options, sellingPoints: event.target.value })} /></label>
-      <p className="os-helper-text">{t("The template uses the selected language. Campaign source text is included as entered.", "模板使用所选语言，项目原文按录入内容引用。")}</p>
+      <details>
+        <summary className="cursor-pointer font-medium">{t("Bilingual product materials", "双语产品资料")}</summary>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {(["en", "zh"] as const).map((language) => <div key={language} className="space-y-2">
+            <label className="block">{language === "en" ? t("English product material", "英文产品资料") : t("Chinese product material", "中文产品资料")}
+              <textarea className="os-textarea" maxLength={50000} value={material(language)}
+                onChange={(event) => setMaterials({ ...materials, [language]: event.target.value })} /></label>
+            <AppButton disabled={busy || storedMaterials.status !== "ready" || materials[language] === undefined}
+              onClick={() => void run(async () => {
+                await saveBriefMaterial(owner, campaign.id, language, material(language).trim());
+                setMaterialRevision((value) => value + 1); setNotice(t("Product material saved.", "产品资料已保存。"));
+              })}>{language === "en" ? t("Save English material", "保存英文资料") : t("Save Chinese material", "保存中文资料")}</AppButton>
+          </div>)}
+        </div>
+      </details>
+      <p className="os-helper-text">{t("When the selected language has no material, the brief labels the campaign source text as untranslated.", "所选语言缺少资料时，简报会明确标记尚未翻译的项目原文。")}</p>
       <div className="flex flex-wrap gap-2">
-        <AppButton onClick={() => {
+        <AppButton disabled={storedMaterials.status === "loading"} onClick={() => {
           if (!body || window.confirm(t("Replace the current editor contents with a template?", "用模板替换当前编辑内容？"))) {
-            setBody(generateBrief(campaign, options));
+            setBody(generateBrief(campaign, { ...options, localizedMaterial: material(options.language) }));
           }
         }}>{t("Generate from campaign", "从项目生成")}</AppButton>
         <AppButton onClick={() => setPreview(!preview)}>{preview ? t("Back to editor", "返回编辑") : t("Preview", "预览")}</AppButton>

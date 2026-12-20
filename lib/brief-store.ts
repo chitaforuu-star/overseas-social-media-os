@@ -10,6 +10,17 @@ export type BriefVersion = {
 };
 const table = "campaign_brief_versions";
 
+export async function loadBriefMaterials(owner: string, campaign: string) {
+  return unwrap(await workspaceDb().from("campaign_brief_materials").select("language,material")
+    .eq("campaign_id", campaign).eq("user_id", owner)) as { language: BriefLanguage; material: string }[];
+}
+
+export async function saveBriefMaterial(owner: string, campaign: string, language: BriefLanguage, material: string) {
+  unwrap(await workspaceDb().from("campaign_brief_materials").upsert({
+    user_id: owner, campaign_id: campaign, language, material,
+  }, { onConflict: "campaign_id,language" }));
+}
+
 export function loadBriefVersions(owner: string, campaignId: string) {
   return allWorkspaceRows<BriefVersion>((from, to) => workspaceDb().from(table).select("*").eq("user_id", owner)
     .eq("campaign_id", campaignId).order("created_at", { ascending: false }).order("id").range(from, to));

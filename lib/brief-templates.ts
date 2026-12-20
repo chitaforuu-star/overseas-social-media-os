@@ -13,16 +13,19 @@ export type BriefCampaign = {
   targetMarkets: string[]; deliveryRequirements: string; discountCode: string; trackingLink: string;
 };
 
-export function generateBrief(campaign: BriefCampaign, options: { language: BriefLanguage; platform: string; format: BriefFormat; sellingPoints: string }) {
+export function generateBrief(campaign: BriefCampaign, options: { language: BriefLanguage; platform: string; format: BriefFormat; sellingPoints: string; localizedMaterial?: string }) {
   const zh = options.language === "zh";
   const text = (en: string, cn: string) => zh ? cn : en;
   const missing = text("[Confirm before sharing]", "[对外发送前确认]");
   const section = (heading: string, value: string) => `## ${heading}\n\n${value.trim() || missing}`;
+  const source = [campaign.productSummary, campaign.productMaterials].filter(Boolean).join("\n\n");
+  const material = options.localizedMaterial?.trim() || (source
+    ? text("[Campaign source text · translation not supplied]", "[项目原文 · 尚未提供翻译]") + "\n\n" + source : "");
   return [
     `# ${campaign.name} | ${text("Creator collaboration brief", "达人合作简报")}`,
     section(text("Campaign objective", "项目目标"), campaign.objective),
     section(text("Target markets", "目标市场"), campaign.targetMarkets.join(", ")),
-    section(text("Product and resources", "产品与资料"), [campaign.productSummary, campaign.productMaterials].filter(Boolean).join("\n\n")),
+    section(text("Product and resources", "产品与资料"), material),
     section(text("Key selling points", "核心卖点"), options.sellingPoints),
     section(text("Platform and format", "平台与内容形式"), `${options.platform} / ${briefFormats[options.format][options.language]}`),
     section(text("Deliverables", "交付要求"), campaign.deliveryRequirements),

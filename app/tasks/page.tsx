@@ -14,6 +14,7 @@ import { useSupabaseAuth } from "@/components/os/supabase-auth-context";
 import { TaskEditor } from "@/components/os/task-editor";
 import { AppSelect } from "@/components/os/ui/app-select";
 import { label } from "@/lib/workspace-navigation";
+import { WorkspaceHistoryInit } from "@/components/os/workspace-history-init";
 
 const views = {
   list: label("List", "列表"),
@@ -68,6 +69,7 @@ export default function TasksPage() {
     headerAction={userId && <AppButton variant="primary" onClick={() => setEditor("new")}>{pick(label("New task", "新建任务"))}</AppButton>}>
     {editor && userId && <TaskEditor key={userId + (editor === "new" ? "new" : editor.id)} owner={userId}
       task={editor === "new" ? null : editor} done={() => { setEditor(null); refresh(); }} />}
+    {userId && <WorkspaceHistoryInit key={userId} refreshed={refresh} />}
     {error && <p role="alert" className="text-red-700">{error}</p>}
     <div className="flex flex-wrap items-end gap-3">
       <label className="w-full sm:w-64">{pick(label("Filter by campaign", "按项目筛选"))}<AppSelect value={campaignFilter} onChange={(event) => setCampaignFilter(event.target.value)}>
