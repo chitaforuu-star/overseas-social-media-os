@@ -52,6 +52,9 @@ type CampaignRow = {
 };
 
 type CampaignCreatorRow = {
+  agency_name?: string | null;
+  contact_name?: string | null;
+  contact_email?: string | null;
   creator?: { name: string; platform: string | null } | null;
   id: string;
   campaign_id: string;
@@ -123,6 +126,9 @@ function mapCreatorLink(row: CampaignCreatorRow): CampaignCreatorRecord {
     deliverables: empty(row.deliverables),
     nextStep: empty(row.next_step),
     followUpDate: empty(row.follow_up_date),
+    agencyName: empty(row.agency_name),
+    contactName: empty(row.contact_name),
+    contactEmail: empty(row.contact_email),
     notes: empty(row.notes),
     creator: row.creator ? { creatorName: row.creator.name, platform: row.creator.platform ?? "" } : null,
   };
@@ -267,9 +273,12 @@ export async function addCreatorToCampaign(userId: string, campaignId: string, c
 export async function updateCampaignCreatorForUser(
   userId: string,
   linkId: string,
-  patch: Partial<Pick<CampaignCreatorRecord, "projectStatus" | "proposedRate" | "agreedRate" | "rateCurrency" | "deliverables" | "nextStep" | "followUpDate" | "notes">>,
+  patch: Partial<Pick<CampaignCreatorRecord, "projectStatus" | "proposedRate" | "agreedRate" | "rateCurrency" | "deliverables" | "nextStep" | "followUpDate" | "notes" | "agencyName" | "contactName" | "contactEmail">>,
 ) {
   const payload = {
+    ...(patch.agencyName !== undefined ? { agency_name: patch.agencyName.trim() || null } : {}),
+    ...(patch.contactName !== undefined ? { contact_name: patch.contactName.trim() || null } : {}),
+    ...(patch.contactEmail !== undefined ? { contact_email: patch.contactEmail.trim() || null } : {}),
     ...(patch.projectStatus ? { project_status: patch.projectStatus } : {}),
     ...(patch.proposedRate !== undefined ? { proposed_rate: patch.proposedRate.trim() || null } : {}),
     ...(patch.agreedRate !== undefined ? { agreed_rate: patch.agreedRate.trim() || null } : {}),

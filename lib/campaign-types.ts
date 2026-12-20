@@ -61,6 +61,9 @@ export type CampaignCreatorRecord = {
   deliverables: string;
   nextStep: string;
   followUpDate: string;
+  agencyName: string;
+  contactName: string;
+  contactEmail: string;
   notes: string;
   creator: Pick<CreatorRecord, "creatorName" | "platform"> | null;
 };
