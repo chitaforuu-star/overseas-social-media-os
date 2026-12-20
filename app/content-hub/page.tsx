@@ -1,6 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
+import { CampaignOperationsPage } from "@/components/os/campaign-operations-page";
+import { CampaignContent } from "@/components/os/campaign-content";
+import { label } from "@/lib/workspace-navigation";
 import { ArrowRight, Plus } from "lucide-react";
 import { useOS } from "@/components/os/os-context";
 import { useLanguage } from "@/components/os/language-context";
@@ -36,6 +41,17 @@ const modules = [
 ] as const;
 
 export default function ContentHubPage() {
+  return <Suspense><ContentRoute /></Suspense>;
+}
+
+function ContentRoute() {
+  const params = useSearchParams();
+  if (params.get("legacy") === "1") return <LegacyContentHub />;
+  return <CampaignOperationsPage title={label("Content Delivery", "内容交付")} description={label("Manage campaign deliverables, reviews and publishing.", "管理项目交付、审核与发布进度。")}
+    legacy="/content-hub?legacy=1" render={(campaign, owner) => <CampaignContent key={owner + campaign.id} campaign={campaign} owner={owner} />} />;
+}
+
+function LegacyContentHub() {
   const { pick } = useLanguage();
   const os = useOS();
 

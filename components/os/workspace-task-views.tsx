@@ -28,6 +28,10 @@ const taskTypes = {
   confirmation: label("Collaboration confirmation", "确认合作"),
   brief_review: label("Brief review", "简报审核"),
   sample_content_follow_up: label("Follow up on sample content", "跟进寄样内容"),
+  delivery_review: label("Review delivery draft", "审核交付初稿"),
+  delivery_revision: label("Check delivery revisions", "跟进内容修改"),
+  delivery_reminder: label("Follow up on missing draft", "催交初稿"),
+  delivery_publish_check: label("Check publication and tracking", "检查上线及追踪"),
 };
 
 export function taskTitle(task: WorkspaceTask, pick: (text: { en: string; zh: string }) => string) {

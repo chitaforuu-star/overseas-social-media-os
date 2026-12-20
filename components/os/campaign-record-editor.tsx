@@ -14,7 +14,7 @@ import { label } from "@/lib/workspace-navigation";
 
 type Text = ReturnType<typeof label>;
 export type RecordField = {
-  key: string; title: Text; type?: "date" | "url" | "number" | "integer" | "textarea";
+  key: string; title: Text; type?: "date" | "url" | "number" | "integer" | "textarea" | "boolean";
   options?: Record<string, Text>; required?: boolean; default?: string;
 };
 export type RecordModule = {
@@ -56,7 +56,8 @@ export function CampaignRecordEditor({ campaign, owner, module, record }: {
     const value = row[key];
     const options = module.fields.find((field) => field.key === key)?.options;
     const option = typeof value === "string" ? options?.[value] : undefined;
-    return option ? pick(option) : value === null || value === undefined || value === "" ? "–" : String(value);
+    return typeof value === "boolean" ? (value ? t("Checked", "已确认") : t("Pending", "待确认")) :
+      option ? pick(option) : value === null || value === undefined || value === "" ? "–" : String(value);
   };
   return <WorkspacePanel title={pick(module.title)} action={<AppButton variant="primary" disabled={busy || !names.size} onClick={() => initialize()}>{t("New record", "新增记录")}</AppButton>}>
     <div className="workspace-panel-body space-y-3">
@@ -66,11 +67,12 @@ export function CampaignRecordEditor({ campaign, owner, module, record }: {
       {form && <form className="grid gap-3 rounded border p-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(event) => {
         event.preventDefault();
         void run(async () => {
-          const values: Record<string, string | number | null> = { campaign_creator_id: form.campaign_creator_id };
+          const values: Record<string, string | number | boolean | null> = { campaign_creator_id: form.campaign_creator_id };
           for (const field of module.fields) {
             const value = form[field.key].trim();
             if (field.type === "url" && value && !/^https?:\/\//i.test(value)) throw new Error(t("Links must start with http:// or https://.", "链接必须使用 http:// 或 https://。"));
-            values[field.key] = field.type === "number" || field.type === "integer" ? (value ? Number(value) : null) : field.type === "date" ? value || null : value;
+            values[field.key] = field.type === "boolean" ? value === "true" :
+              field.type === "number" || field.type === "integer" ? (value ? Number(value) : null) : field.type === "date" ? value || null : value;
           }
           const saved = await saveCampaignRecord(module.table, owner, campaign.id, values, selected ?? undefined);
           if (module.details) setOpenDetail(saved.id);
@@ -80,7 +82,8 @@ export function CampaignRecordEditor({ campaign, owner, module, record }: {
         <label>{t("Campaign creator", "项目达人")}<AppSelect required value={form.campaign_creator_id} onChange={(event) => change("campaign_creator_id", event.target.value)}>
           <option value="">{t("Select creator", "选择达人")}</option>{[...names].map(([id, name]) => <option key={id} value={id}>{name}</option>)}</AppSelect></label>
         {module.fields.map((field) => <label key={field.key} className={field.type === "textarea" ? "sm:col-span-2" : undefined}>{pick(field.title)}
-          {field.options ? <AppSelect required={field.required} value={form[field.key]} onChange={(event) => change(field.key, event.target.value)}>
+          {field.type === "boolean" ? <input className="ml-2" type="checkbox" checked={form[field.key] === "true"} onChange={(event) => change(field.key, String(event.target.checked))} />
+            : field.options ? <AppSelect required={field.required} value={form[field.key]} onChange={(event) => change(field.key, event.target.value)}>
             {Object.entries(field.options).map(([value, title]) => <option key={value} value={value}>{pick(title)}</option>)}</AppSelect>
             : field.type === "textarea" ? <textarea className="os-textarea" required={field.required} value={form[field.key]} onChange={(event) => change(field.key, event.target.value)} />
             : <AppInput required={field.required} type={field.type === "integer" ? "number" : field.type ?? "text"}
@@ -117,7 +120,7 @@ export function CampaignRecordEditor({ campaign, owner, module, record }: {
         <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{module.fields.map((field) => <div key={field.key}>
           <dt className="os-helper-text">{pick(field.title)}</dt><dd className="whitespace-pre-wrap break-words">{display(row,field.key)}</dd>
         </div>)}</dl>
-        {module.details(row)}
+        {module.details?.(row)}
       </div>)}
     </div>
   </WorkspacePanel>;
