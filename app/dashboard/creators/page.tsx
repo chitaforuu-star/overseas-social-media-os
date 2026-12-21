@@ -26,6 +26,7 @@ import { confirmAndBatchImport } from "@/lib/creator-import";
 import { insertCreatorCrmRows } from "@/lib/creator-crm-supabase";
 import type { CreatorRecord, ImportClassification, ImportPreview, ImportResult } from "@/lib/os-types";
 import { loadCreatorDatabasePage, setCreatorArchive } from "@/lib/creator-crm-supabase";
+import { creatorFollowerPresets, followerRangeIsValid, parseFollowerBound } from "@/lib/creator-follower-filters";
 
 
 type SortKey = "creatorName" | "platform" | "country" | "creatorType" | "followers" | "status" | "lastContact";
@@ -54,6 +55,9 @@ export default function CreatorDatabasePage() {
   const [formatFilter, setFormatFilter] = useState("");
   const [moreFilters, setMoreFilters] = useState(false);
   const [statusFilter, setStatusFilter] = useState("");
+  const [followerPreset, setFollowerPreset] = useState("");
+  const [minFollowersInput, setMinFollowersInput] = useState("");
+  const [maxFollowersInput, setMaxFollowersInput] = useState("");
   const [archived, setArchived] = useState(false);
   const [archiveBusy, setArchiveBusy] = useState(false);
   const archiveInFlight = useRef(false);
@@ -109,6 +113,12 @@ export default function CreatorDatabasePage() {
     return chineseNames[value] ?? fallback;
   };
 
+  const minFollowers = parseFollowerBound(minFollowersInput);
+  const maxFollowers = parseFollowerBound(maxFollowersInput);
+  const followerRangeError = (minFollowersInput.trim() && minFollowers === null)
+    || (maxFollowersInput.trim() && maxFollowers === null)
+    || !followerRangeIsValid({ minFollowers, maxFollowers });
+
   const showToast = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(""), 2400);
@@ -137,6 +147,17 @@ export default function CreatorDatabasePage() {
     }
 
     const requestId = ++pageRequestRef.current;
+    if (followerRangeError) {
+      queueMicrotask(() => {
+        if (pageRequestRef.current !== requestId) return;
+        setPageCreators([]);
+        setPageOwnerUserId(userId);
+        setTotalCount(0);
+        setPageError(locale === "zh" ? "请输入有效的粉丝数区间。" : "Enter a valid follower range.");
+        setPageLoading(false);
+      });
+      return () => { pageRequestRef.current += 1; };
+    }
     queueMicrotask(() => {
       if (pageRequestRef.current === requestId) {
         setPageLoading(true);
@@ -156,6 +177,8 @@ export default function CreatorDatabasePage() {
       archived,
       sortKey,
       sortDirection,
+      minFollowers,
+      maxFollowers,
     }).then((result) => {
       if (pageRequestRef.current !== requestId) return;
       setPageCreators(result.creators);
@@ -179,7 +202,7 @@ export default function CreatorDatabasePage() {
     return () => {
       pageRequestRef.current += 1;
     };
-  }, [archived, auth.ready, auth.session?.user?.id, page, pageSize, debouncedSearch, platformFilter, marketFilter, nicheFilter, topicFilter, formatFilter, statusFilter, sortKey, sortDirection, refreshVersion]);
+  }, [archived, auth.ready, auth.session?.user?.id, page, pageSize, debouncedSearch, platformFilter, marketFilter, nicheFilter, topicFilter, formatFilter, statusFilter, sortKey, sortDirection, minFollowers, maxFollowers, followerRangeError, locale, refreshVersion]);
   const previewPageSize = 50;
   const previewRows = useMemo(() => {
     if (!importPreview) return [];
@@ -629,7 +652,7 @@ export default function CreatorDatabasePage() {
             <AppButton variant="secondary" aria-expanded={moreFilters} aria-controls="classification-more-filters" onClick={() => setMoreFilters(value => !value)}>
               {locale === "zh" ? "更多筛选" : "More Filters"}{topicFilter || formatFilter ? ` (${Number(Boolean(topicFilter)) + Number(Boolean(formatFilter))})` : ""}
             </AppButton>
-            <AppButton variant="text" onClick={() => { setSearch(""); setDebouncedSearch(""); setPlatformFilter(""); setMarketFilter(""); setNicheFilter(""); setStatusFilter(""); setTopicFilter(""); setFormatFilter(""); setPage(1); }}>
+            <AppButton variant="text" onClick={() => { setSearch(""); setDebouncedSearch(""); setPlatformFilter(""); setMarketFilter(""); setNicheFilter(""); setStatusFilter(""); setTopicFilter(""); setFormatFilter(""); setFollowerPreset(""); setMinFollowersInput(""); setMaxFollowersInput(""); setPage(1); }}>
               {locale === "zh" ? "清空筛选" : "Clear filters"}
             </AppButton>
           </div>
@@ -643,6 +666,33 @@ export default function CreatorDatabasePage() {
               {databaseFormatOptions.map(option => <option key={option.value} value={option.value}>{formatFilterOption(locale === "zh" ? "内容形式" : "Content Format", pick(option.label))}</option>)}
             </AppSelect>
           </div> : null}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" data-testid="follower-filters">
+            <label className="grid gap-1 text-sm">
+              {locale === "zh" ? "粉丝数区间" : "Follower range"}
+              <AppSelect value={followerPreset} onChange={(event) => {
+                const value = event.target.value;
+                const preset = creatorFollowerPresets.find((item) => item.value === value);
+                setFollowerPreset(value);
+                setMinFollowersInput(preset?.minFollowers == null ? "" : String(preset.minFollowers));
+                setMaxFollowersInput(preset?.maxFollowers == null ? "" : String(preset.maxFollowers));
+                setPage(1);
+              }}>
+                <option value="">{locale === "zh" ? "自定义 / 不限" : "Custom / Any"}</option>
+                {creatorFollowerPresets.map((preset) => <option key={preset.value} value={preset.value}>{pick(preset.label)}</option>)}
+              </AppSelect>
+            </label>
+            <label className="grid gap-1 text-sm">
+              {locale === "zh" ? "最低粉丝数" : "Minimum followers"}
+              <AppInput inputMode="numeric" min={0} type="number" value={minFollowersInput} placeholder={locale === "zh" ? "不限" : "No minimum"}
+                onChange={(event) => { setFollowerPreset(""); setMinFollowersInput(event.target.value); setPage(1); }} />
+            </label>
+            <label className="grid gap-1 text-sm">
+              {locale === "zh" ? "最高粉丝数" : "Maximum followers"}
+              <AppInput inputMode="numeric" min={0} type="number" value={maxFollowersInput} placeholder={locale === "zh" ? "不限" : "No maximum"}
+                onChange={(event) => { setFollowerPreset(""); setMaxFollowersInput(event.target.value); setPage(1); }} />
+            </label>
+          </div>
+          {followerRangeError ? <p role="alert" className="text-sm text-red-700">{locale === "zh" ? "粉丝数必须是非负整数，且最低值不能高于最高值。" : "Follower bounds must be non-negative integers, with minimum no greater than maximum."}</p> : null}
           <div className="flex flex-wrap items-center gap-2">
           <AppSelect className="workspace-sort-input" aria-label={locale === "zh" ? "排序字段" : "Sort field"} value={sortKey} onChange={(event) => { setSortKey(event.target.value as SortKey); setPage(1); }}>
             <option value="creatorName">Sort: Creator</option>

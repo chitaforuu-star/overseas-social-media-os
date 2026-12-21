@@ -69,6 +69,8 @@ export type CreatorDatabasePageQuery = {
   status: string;
   sortKey: CreatorDatabaseSortKey;
   sortDirection: "asc" | "desc";
+  minFollowers?: number | null;
+  maxFollowers?: number | null;
 };
 
 export type CreatorCrmPageQuery = {
@@ -146,6 +148,8 @@ export async function loadCreatorDatabasePage(userId: string, filters: CreatorDa
   query = filters.archived ? query.not("archived_at", "is", null) : query.is("archived_at", null);
   const filterExpression = buildCreatorDatabaseFilterExpression(filters);
   if (filterExpression) query = query.or(filterExpression);
+  if (filters.minFollowers !== undefined && filters.minFollowers !== null) query = query.gte("followers", filters.minFollowers);
+  if (filters.maxFollowers !== undefined && filters.maxFollowers !== null) query = query.lte("followers", filters.maxFollowers);
 
   const { data, error, count } = await query
     .order(CREATOR_SORT_COLUMNS[filters.sortKey], {

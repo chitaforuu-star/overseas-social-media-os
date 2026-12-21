@@ -14,9 +14,10 @@ import { listMatchPresets, loadMatchCandidates, rankCreators, saveMatchPreset } 
 import { addCampaignCandidates } from "@/lib/campaign-crm";
 import { label } from "@/lib/workspace-navigation";
 import { copy } from "@/lib/translations";
+import { creatorFollowerPresets, parseFollowerBound } from "@/lib/creator-follower-filters";
 
 const defaults: CreatorDatabasePageQuery = {
-  page: 1, pageSize: 50, search: "", platform: "", country: "", creatorType: "", status: "", topic: "", format: "",
+  page: 1, pageSize: 50, search: "", platform: "", country: "", creatorType: "", status: "", topic: "", format: "", minFollowers: null, maxFollowers: null,
   sortKey: "creatorName", sortDirection: "asc",
 };
 const platforms = ["Instagram", "TikTok", "YouTube", "Facebook", "Pinterest", "Lemon8"];
@@ -34,6 +35,9 @@ export function CampaignMatching({ owner, campaignId, markets, linked, reload }:
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [presetName, setPresetName] = useState("");
+  const [followerPreset, setFollowerPreset] = useState("");
+  const [minFollowersInput, setMinFollowersInput] = useState("");
+  const [maxFollowersInput, setMaxFollowersInput] = useState("");
   const [presetRevision, setPresetRevision] = useState(0);
   const loadPresets = useCallback((userId: string) => listMatchPresets(userId, campaignId), [campaignId]);
   const presets = useWorkspaceData(loadPresets, campaignId + ":" + presetRevision);
@@ -77,7 +81,7 @@ export function CampaignMatching({ owner, campaignId, markets, linked, reload }:
         <AppButton className="self-end" disabled={pending || !presetName.trim()} onClick={() => void presetAction(async () => {
           const name = presetName.trim();
           if (presets.status === "ready" && presets.data.some((item) => item.name === name) && !window.confirm(t("Replace this saved matching preset?", "更新同名匹配方案？"))) return;
-          await saveMatchPreset(campaignId, name, { ...draft, country: normalizeCreatorCountry(draft.country), page: 1 }, preferred, Object.keys(selected));
+          await saveMatchPreset(campaignId, name, { ...draft, country: normalizeCreatorCountry(draft.country), minFollowers: parseFollowerBound(minFollowersInput), maxFollowers: parseFollowerBound(maxFollowersInput), page: 1 }, preferred, Object.keys(selected));
           setPresetRevision((revision) => revision + 1);
           setFeedback(t("Matching preset saved.", "匹配方案已保存。"));
         })}>{t("Save matching preset", "保存匹配方案")}</AppButton>
@@ -88,12 +92,15 @@ export function CampaignMatching({ owner, campaignId, markets, linked, reload }:
             void presetAction(async () => {
               const saved = await loadMatchCandidates(owner, preset.id);
               setDraft({ ...defaults, ...preset.filters, page: 1 }); setQuery({ ...defaults, ...preset.filters, page: 1 });
+              setFollowerPreset("");
+              setMinFollowersInput(preset.filters.minFollowers == null ? "" : String(preset.filters.minFollowers));
+              setMaxFollowersInput(preset.filters.maxFollowers == null ? "" : String(preset.filters.maxFollowers));
               setPreferred(preset.weights); setPresetName(preset.name); setSelected(saved);
             });
           }}><option value="">{t("Select a preset", "选择方案")}</option>
           {presets.status === "ready" && presets.data.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</AppSelect></label>
       </div>
-      <form className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => { event.preventDefault(); setQuery({ ...draft, country: normalizeCreatorCountry(draft.country), page: 1 }); }}>
+      <form className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => { event.preventDefault(); setQuery({ ...draft, country: normalizeCreatorCountry(draft.country), minFollowers: parseFollowerBound(minFollowersInput), maxFollowers: parseFollowerBound(maxFollowersInput), page: 1 }); }}>
         <label className="grid gap-1 text-sm">{t("Search creators", "搜索达人")}<AppInput value={draft.search} onChange={(event) => filter("search", event.target.value)} /></label>
         <label className="grid gap-1 text-sm">{t("Country / Market", "国家 / 市场")}<AppInput list="campaign-market-options" value={draft.country} onChange={(event) => filter("country", event.target.value)} />
           <datalist id="campaign-market-options">{markets.map((market) => <option key={market} value={market} />)}</datalist></label>
@@ -102,6 +109,15 @@ export function CampaignMatching({ owner, campaignId, markets, linked, reload }:
         {select("status", t("Global status", "全局状态"), Object.entries(copy.status).map(([value, text]) => ({ value, name: pick(text) })))}
         {select("topic", t("Topic", "主题"), databaseTopicOptions.map((item) => ({ value: item.value, name: pick(item.label) })))}
         {select("format", t("Format", "形式"), databaseFormatOptions.map((item) => ({ value: item.value, name: pick(item.label) })))}
+        <label className="grid gap-1 text-sm">{t("Follower range", "粉丝数区间")}<AppSelect value={followerPreset} onChange={(event) => {
+          const value = event.target.value;
+          const preset = creatorFollowerPresets.find((item) => item.value === value);
+          setFollowerPreset(value);
+          setMinFollowersInput(preset?.minFollowers == null ? "" : String(preset.minFollowers));
+          setMaxFollowersInput(preset?.maxFollowers == null ? "" : String(preset.maxFollowers));
+        }}><option value="">{t("Custom / Any", "自定义 / 不限")}</option>{creatorFollowerPresets.map((item) => <option key={item.value} value={item.value}>{pick(item.label)}</option>)}</AppSelect></label>
+        <label className="grid gap-1 text-sm">{t("Minimum followers", "最低粉丝数")}<AppInput type="number" min={0} value={minFollowersInput} onChange={(event) => { setFollowerPreset(""); setMinFollowersInput(event.target.value); }} /></label>
+        <label className="grid gap-1 text-sm">{t("Maximum followers", "最高粉丝数")}<AppInput type="number" min={0} value={maxFollowersInput} onChange={(event) => { setFollowerPreset(""); setMaxFollowersInput(event.target.value); }} /></label>
         <AppButton className="self-end" type="submit" variant="primary">{t("Apply filters", "应用筛选")}</AppButton>
       </form>
       <details>
