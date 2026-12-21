@@ -41,11 +41,13 @@ export default function CreatorCrmPage() {
   const auth = useSupabaseAuth();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [archived, setArchived] = useState(false);
+  const [archiveBusy, setArchiveBusy] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<50 | 100>(50);
   const [profileUrl, setProfileUrl] = useState("");
   const [queryString, setQueryString] = useState("");
-  const [deleteError, setDeleteError] = useState("");
+  const [archiveError, setArchiveError] = useState("");
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -57,7 +59,7 @@ export default function CreatorCrmPage() {
     return new URLSearchParams(queryString).get("country")?.trim().toLowerCase() ?? "";
   }, [queryString]);
 
-  const crm = useCreatorCrmSupabase({ page, pageSize, search, country: countryFilter, status: statusFilter });
+  const crm = useCreatorCrmSupabase({ page, pageSize, search, country: countryFilter, status: statusFilter, archived });
 
   const savedCreators = crm.creators;
   const totalPages = Math.max(1, Math.ceil(crm.totalCount / pageSize));
@@ -223,7 +225,7 @@ export default function CreatorCrmPage() {
         </AppCard>
       ) : (
         <>
-      {deleteError ? <p role="alert" className="mb-3 text-sm text-red-700">{deleteError}</p> : null}
+      {archiveError ? <p role="alert" className="mb-3 text-sm text-red-700">{archiveError}</p> : null}
       <section className="grid gap-4 xl:grid-cols-[1.05fr_0.95fr]">
         <AppCard className="p-5" tone="pink">
           <SectionHeader
@@ -357,6 +359,14 @@ export default function CreatorCrmPage() {
                   </option>
                 ))}
               </AppSelect>
+              <AppSelect aria-label={pick(copy.creatorArchive.filter)} value={archived ? "archived" : "active"}
+                onChange={(event) => {
+                  setArchived(event.target.value === "archived");
+                  setPage(1);
+                }}>
+                <option value="active">{pick(copy.creatorArchive.active)}</option>
+                <option value="archived">{pick(copy.creatorArchive.archived)}</option>
+              </AppSelect>
             </div>
           }
         />
@@ -466,14 +476,16 @@ export default function CreatorCrmPage() {
                         </Link>
                         <AppButton
                           variant="text"
-                          iconLeft={<Trash2 className="h-4 w-4" />}
+                          disabled={archiveBusy}
                           onClick={() => {
-                            void crm.deleteCreator(creator.id).catch((deleteError: unknown) => {
-                              setDeleteError(deleteError instanceof Error ? deleteError.message : "Failed to delete creator.");
-                            });
+                            setArchiveError("");
+                            setArchiveBusy(true);
+                            void crm.changeCreatorArchive(creator.id, !creator.archivedAt).then(() => setPage(1))
+                              .catch((cause: unknown) => setArchiveError(cause instanceof Error ? cause.message : pick(copy.creatorArchive.error)))
+                              .finally(() => setArchiveBusy(false));
                           }}
                         >
-                          {pick(copy.actions.delete)}
+                          {pick(creator.archivedAt ? copy.creatorArchive.restore : copy.creatorArchive.archive)}
                         </AppButton>
                       </div>
                     </td>

@@ -48,6 +48,7 @@ type CreatorRow = {
   follow_up_date: string | null;
   source: string | null;
   source_row_number: number | null;
+  archived_at?: string | null;
   created_at?: string;
   updated_at?: string;
 };
@@ -64,6 +65,7 @@ export type CreatorDatabasePageQuery = {
   creatorType: string;
   topic?: string;
   format?: string;
+  archived?: boolean;
   status: string;
   sortKey: CreatorDatabaseSortKey;
   sortDirection: "asc" | "desc";
@@ -75,6 +77,7 @@ export type CreatorCrmPageQuery = {
   search: string;
   country: string;
   status: string;
+  archived?: boolean;
 };
 
 function quotePostgrestValue(value: string) {
@@ -140,6 +143,7 @@ export async function loadCreatorDatabasePage(userId: string, filters: CreatorDa
     .from(TABLE_NAME)
     .select("*", { count: "exact" })
     .eq("user_id", userId);
+  query = filters.archived ? query.not("archived_at", "is", null) : query.is("archived_at", null);
   const filterExpression = buildCreatorDatabaseFilterExpression(filters);
   if (filterExpression) query = query.or(filterExpression);
 
@@ -169,6 +173,7 @@ export async function loadCreatorCrmPage(userId: string, filters: CreatorCrmPage
     country: filters.country,
     creatorType: "",
     status: filters.status,
+    archived: filters.archived,
     sortKey: "creatorName",
     sortDirection: "asc",
   });
@@ -243,6 +248,7 @@ function creatorRowToRecord(row: CreatorRow): CreatorRecord {
     notes: row.note ?? "",
     source: row.source ?? "manual",
     sourceRowNumber: row.source_row_number ?? undefined,
+    archivedAt: row.archived_at ?? undefined,
   };
 }
 
@@ -370,15 +376,12 @@ export async function saveCreatorCrmRecord(userId: string, creator: CreatorInput
   return saved;
 }
 
-export async function deleteCreatorCrmRecord(userId: string, creatorId: string) {
+export async function setCreatorArchive(creatorIds: string[], archive: boolean) {
   const supabase = getSupabaseBrowserClient();
-  const { error } = await supabase.from(TABLE_NAME).delete().eq("user_id", userId).eq("id", creatorId);
+  const { error } = await supabase.rpc("set_creator_archive", { p_ids: creatorIds, p_archive: archive });
   if (error) {
     throw new Error(error.message);
   }
-
-  const backup = readLocalBackupState();
-  writeLocalBackupCreators(backup.creators.filter((item) => item.id !== creatorId));
 }
 
 export async function insertCreatorCrmRows(rows: CreatorImportInsert[]) {

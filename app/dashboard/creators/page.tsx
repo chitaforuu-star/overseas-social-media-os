@@ -5,7 +5,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUpDown, Download, FileSpreadsheet, Plus, Trash2, Upload } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUpDown, Download, FileSpreadsheet, Plus, Upload } from "lucide-react";
 import { useLanguage } from "@/components/os/language-context";
 import { useSupabaseAuth } from "@/components/os/supabase-auth-context";
 import { PageShell } from "@/components/os/page-shell";
@@ -25,7 +25,7 @@ import { createDeterministicImportId, dryRunCreatorImport, parseCreatorImportFil
 import { confirmAndBatchImport } from "@/lib/creator-import";
 import { insertCreatorCrmRows } from "@/lib/creator-crm-supabase";
 import type { CreatorRecord, ImportClassification, ImportPreview, ImportResult } from "@/lib/os-types";
-import { deleteCreatorCrmRecord, loadCreatorDatabasePage } from "@/lib/creator-crm-supabase";
+import { loadCreatorDatabasePage, setCreatorArchive } from "@/lib/creator-crm-supabase";
 
 
 type SortKey = "creatorName" | "platform" | "country" | "creatorType" | "followers" | "status" | "lastContact";
@@ -54,6 +54,9 @@ export default function CreatorDatabasePage() {
   const [formatFilter, setFormatFilter] = useState("");
   const [moreFilters, setMoreFilters] = useState(false);
   const [statusFilter, setStatusFilter] = useState("");
+  const [archived, setArchived] = useState(false);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const archiveInFlight = useRef(false);
   const [sortKey, setSortKey] = useState<SortKey>("creatorName");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
@@ -150,6 +153,7 @@ export default function CreatorDatabasePage() {
       topic: topicFilter,
       format: formatFilter,
       status: statusFilter,
+      archived,
       sortKey,
       sortDirection,
     }).then((result) => {
@@ -175,7 +179,7 @@ export default function CreatorDatabasePage() {
     return () => {
       pageRequestRef.current += 1;
     };
-  }, [auth.ready, auth.session?.user?.id, page, pageSize, debouncedSearch, platformFilter, marketFilter, nicheFilter, topicFilter, formatFilter, statusFilter, sortKey, sortDirection, refreshVersion]);
+  }, [archived, auth.ready, auth.session?.user?.id, page, pageSize, debouncedSearch, platformFilter, marketFilter, nicheFilter, topicFilter, formatFilter, statusFilter, sortKey, sortDirection, refreshVersion]);
   const previewPageSize = 50;
   const previewRows = useMemo(() => {
     if (!importPreview) return [];
@@ -319,18 +323,24 @@ export default function CreatorDatabasePage() {
     showToast("CSV exported.");
   };
 
-  const handleDeleteSelected = async () => {
-    const userId = auth.session?.user?.id;
-    if (!userId) return;
+  const changeArchive = async (ids: string[], archive: boolean) => {
+    if (!auth.session?.user?.id || archiveInFlight.current || !ids.length) return;
+    archiveInFlight.current = true;
+    setArchiveBusy(true);
+    setError("");
     try {
-      for (const id of selectedIds) await deleteCreatorCrmRecord(userId, id);
       setSelectedIds([]);
       setSelectedCreatorRecords({});
+      for (let start = 0; start < ids.length; start += 1000) {
+        await setCreatorArchive(ids.slice(start, start + 1000), archive);
+      }
+      showToast(pick(archive ? copy.creatorArchive.archivedNotice : copy.creatorArchive.restoredNotice));
+    } catch (archiveError) {
+      setError(archiveError instanceof Error ? archiveError.message : pick(copy.creatorArchive.error));
+    } finally {
       setRefreshVersion((version) => version + 1);
-      showToast("Selected creators deleted.");
-    } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : "Failed to delete creators.");
-      setRefreshVersion((version) => version + 1);
+      setArchiveBusy(false);
+      archiveInFlight.current = false;
     }
   };
 
@@ -551,10 +561,11 @@ export default function CreatorDatabasePage() {
                 </AppButton>
                 <AppButton
                   variant="secondary"
-                  iconLeft={<Trash2 className="h-4 w-4" />}
-                  onClick={handleDeleteSelected}
+                  iconLeft={archived ? <ArchiveRestore className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
+                  disabled={archiveBusy || pageLoading}
+                  onClick={() => void changeArchive(selectedIds, !archived)}
                 >
-                  {pick(copy.actions.deleteSelected)}
+                  {pick(archived ? copy.creatorArchive.restoreSelected : copy.creatorArchive.archiveSelected)}
                 </AppButton>
               </div>
             ) : null
@@ -566,6 +577,16 @@ export default function CreatorDatabasePage() {
             <span className="sr-only">{pick(copy.common.search)}</span>
             <AppInput value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder={locale === "zh" ? "搜索达人、账号、国家、邮箱或备注" : "Search creator, handle, country, email or notes"} />
           </label>
+          <AppSelect className="workspace-sort-input" aria-label={pick(copy.creatorArchive.filter)} value={archived ? "archived" : "active"}
+            onChange={(event) => {
+              setArchived(event.target.value === "archived");
+              setPage(1);
+              setSelectedIds([]);
+              setSelectedCreatorRecords({});
+            }}>
+            <option value="active">{pick(copy.creatorArchive.active)}</option>
+            <option value="archived">{pick(copy.creatorArchive.archived)}</option>
+          </AppSelect>
           <div className="workspace-filter-bar" data-testid="core-filters">
           <AppSelect aria-label="Platform" value={platformFilter} onChange={(event) => { setPlatformFilter(event.target.value); setPage(1); }}>
             <option value="">{formatFilterOption(filterLabels.platform, filterLabels.all)}</option>
@@ -738,23 +759,11 @@ export default function CreatorDatabasePage() {
                         </Link>
                         <AppButton
                           variant="text"
-                          iconLeft={<Trash2 className="h-4 w-4" />}
-                          onClick={() => {
-                            const userId = auth.session?.user?.id;
-                            if (!userId) return;
-                            void deleteCreatorCrmRecord(userId, creator.id).then(() => {
-                              setSelectedIds((prev) => prev.filter((item) => item !== creator.id));
-                              setSelectedCreatorRecords((prev) => {
-                                const next = { ...prev };
-                                delete next[creator.id];
-                                return next;
-                              });
-                              setRefreshVersion((version) => version + 1);
-                              showToast("Creator deleted.");
-                            }).catch((deleteError: unknown) => setError(deleteError instanceof Error ? deleteError.message : "Failed to delete creator."));
-                          }}
+                          iconLeft={creator.archivedAt ? <ArchiveRestore className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
+                          disabled={archiveBusy || pageLoading}
+                          onClick={() => void changeArchive([creator.id], !creator.archivedAt)}
                         >
-                          {pick(copy.actions.delete)}
+                          {pick(creator.archivedAt ? copy.creatorArchive.restore : copy.creatorArchive.archive)}
                         </AppButton>
                       </div>
                     </td>

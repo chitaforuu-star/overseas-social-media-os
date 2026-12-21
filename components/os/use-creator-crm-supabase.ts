@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CreatorRecord } from "@/lib/os-types";
 import {
-  deleteCreatorCrmRecord,
+  setCreatorArchive,
   isSupabaseReady,
   loadCreatorCrmPage,
   saveCreatorCrmRecord,
@@ -16,6 +16,7 @@ type CreatorCrmQuery = {
   search?: string;
   country?: string;
   status?: string;
+  archived?: boolean;
 };
 
 export function useCreatorCrmSupabase(query: CreatorCrmQuery = {}) {
@@ -31,6 +32,7 @@ export function useCreatorCrmSupabase(query: CreatorCrmQuery = {}) {
   const search = query.search ?? "";
   const country = query.country ?? "";
   const status = query.status === "all" ? "" : (query.status ?? "");
+  const archived = query.archived ?? false;
 
   const reload = useCallback(async () => {
     if (!userId) {
@@ -45,7 +47,7 @@ export function useCreatorCrmSupabase(query: CreatorCrmQuery = {}) {
     setLoading(true);
     setError("");
     try {
-      const result = await loadCreatorCrmPage(userId, { page, pageSize, search, country, status });
+      const result = await loadCreatorCrmPage(userId, { page, pageSize, search, country, status, archived });
       setCreators(result.creators);
       setTotalCount(result.totalCount);
       if (result.message) {
@@ -57,7 +59,7 @@ export function useCreatorCrmSupabase(query: CreatorCrmQuery = {}) {
     } finally {
       setLoading(false);
     }
-  }, [country, page, pageSize, search, status, userId]);
+  }, [archived, country, page, pageSize, search, status, userId]);
 
   useEffect(() => {
     if (!auth.ready) {
@@ -92,15 +94,15 @@ export function useCreatorCrmSupabase(query: CreatorCrmQuery = {}) {
     [userId],
   );
 
-  const deleteCreator = useCallback(
-    async (id: string) => {
+  const changeCreatorArchive = useCallback(
+    async (id: string, archive: boolean) => {
       if (!userId) {
         throw new Error("Please sign in first.");
       }
-      await deleteCreatorCrmRecord(userId, id);
-      setCreators((prev) => prev.filter((item) => item.id !== id));
+      await setCreatorArchive([id], archive);
+      await reload();
     },
-    [userId],
+    [userId, reload],
   );
 
   return useMemo(
@@ -113,9 +115,9 @@ export function useCreatorCrmSupabase(query: CreatorCrmQuery = {}) {
       totalCount,
       reload,
       saveCreator,
-      deleteCreator,
+      changeCreatorArchive,
       configured: isSupabaseReady(),
     }),
-    [auth, creators, deleteCreator, error, loading, notice, reload, saveCreator, totalCount],
+    [auth, creators, changeCreatorArchive, error, loading, notice, reload, saveCreator, totalCount],
   );
 }

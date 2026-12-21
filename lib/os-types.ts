@@ -70,6 +70,7 @@ export interface CreatorRecord {
   notes: string;
   source?: string;
   sourceRowNumber?: number;
+  archivedAt?: string;
 }
 
 export type ImportClassification = "NEW" | "POSSIBLE_DUPLICATE" | "INVALID";

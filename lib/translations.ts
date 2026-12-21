@@ -68,6 +68,18 @@ const creatorStageDescriptions: Record<CreatorStageKey, BilingualText> = {
 };
 
 export const copy = {
+  creatorArchive: {
+    filter: { zh: "归档状态", en: "Archive status" },
+    active: { zh: "未归档达人", en: "Active creators" },
+    archived: { zh: "已归档达人", en: "Archived creators" },
+    archive: { zh: "归档", en: "Archive" },
+    restore: { zh: "恢复", en: "Restore" },
+    archiveSelected: { zh: "归档所选达人", en: "Archive selected" },
+    restoreSelected: { zh: "恢复所选达人", en: "Restore selected" },
+    archivedNotice: { zh: "达人已归档。", en: "Creators archived." },
+    restoredNotice: { zh: "达人已恢复。", en: "Creators restored." },
+    error: { zh: "无法更新达人归档状态。", en: "Could not update creator archive status." },
+  },
   appName: {
     zh: "Overseas Social Media OS",
     en: "Overseas Social Media OS",
