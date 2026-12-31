@@ -368,3 +368,47 @@ test("cross-file duplicate signals preserve case normalization, profile tabs and
     if (item.signal === "email") assert.equal(preview.rows[0].duplicateMatches[0].confidence, "supporting");
   }
 });
+
+test("imports research workbook aliases across sheets, skips cover and blank rows", async () => {
+  const workbook = new ExcelJS.Workbook();
+  workbook.addWorksheet("Notes").addRow(["说明", "限制"]);
+  const sheet = workbook.addWorksheet("候选名单");
+  sheet.addRow(["平台", "国家", "达人ID", "主页链接", "粉丝量", "达人分类", "近10条短视频均播", "商务邮箱", "公开商务WhatsApp", "公开报价", "数据来源", "核查日期"]);
+  sheet.addRow(["Instagram Reels", "美国（公开简介）", "@sample", "https://instagram.com/sample", "12.5K", "Lifestyle", "5000", "sample@example.com", "Unknown", "USD 100", "Public profile", "2026-12-31"]);
+  sheet.addRow([]);
+  sheet.addRow(["YouTube Shorts", "Unknown", "@other", "Unknown（未核验主页）", "34.6K claimed（来源冲突）", "Comedy", "Unknown", "Unknown", "Unknown"]);
+  const rows = await parseCreatorImportFile("research.xlsx", await workbook.xlsx.writeBuffer());
+  const preview = dryRunCreatorImport("research.xlsx", rows, []);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map((r) => r.rowNumber), [2, 4]);
+  assert.deepEqual(preview.counts, { NEW: 2, POSSIBLE_DUPLICATE: 0, INVALID: 0 });
+  const [first, second] = preview.rows;
+  assert.equal(first.creator.platform, "Instagram");
+  assert.equal(first.creator.creatorName, "@sample");
+  assert.equal(first.creator.handle, "sample");
+  assert.equal(first.creator.country, "US");
+  assert.equal(first.creator.followers, 12500);
+  assert.equal(first.creator.averageViews, 5000);
+  assert.equal(first.creator.email, "sample@example.com");
+  assert.equal(first.creator.rate, "USD 100");
+  assert.match(first.creator.notes, /Public profile/);
+  assert.equal(second.creator.platform, "YouTube");
+  assert.equal(second.creator.profileLink, "");
+  assert.equal(second.creator.followers, null);
+  assert.equal(second.creator.averageViews, null);
+  assert.match(second.creator.notes, /34\.6K claimed/);
+  assert.ok(second.validationErrors.some((e) => e.code === "unverified_profile_url"));
+  const duplicate = dryRunCreatorImport("research.xlsx", rows, [existingCreator({ platform: "YouTube", handle: "@other", profileLink: "", email: "" })]);
+  assert.equal(duplicate.counts.POSSIBLE_DUPLICATE, 1);
+  const written: CreatorImportInsert[] = [];
+  await confirmAndBatchImport(preview, { confirmed: true, userId: "isolated-test-user" }, async (batch) => { written.push(...batch); return batch.length; });
+  assert.equal(written[0].average_views, 5000);
+  assert.equal(written[1].profile_url, null);
+  assert.ok(written.every((r) => r.user_id === "isolated-test-user"));
+});
+
+test("unsupported header is reported rather than showing a successful zero-row preview", async () => {
+  const workbook = new ExcelJS.Workbook();
+  workbook.addWorksheet("Notes").addRow(["说明", "限制"]);
+  await assert.rejects(parseCreatorImportFile("notes.xlsx", await workbook.xlsx.writeBuffer()), /No creator rows found/);
+});
