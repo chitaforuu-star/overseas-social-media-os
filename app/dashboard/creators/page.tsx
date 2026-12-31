@@ -21,7 +21,7 @@ import { SectionHeader } from "@/components/os/ui/section-header";
 import { copy } from "@/lib/translations";
 import { creatorDatabaseStatusOptions, marketOptions, platformOptions } from "@/lib/creator-options";
 import { databaseTypeOptions, databaseTopicOptions, databaseFormatOptions, databaseTypeLabel, formatCreatorMetric, type CreatorDatabaseRecord } from "@/lib/creator-database-display";
-import { createDeterministicImportId, dryRunCreatorImport, parseCreatorImportFile } from "@/lib/creator-import";
+import { createDeterministicImportId, dryRunCreatorImport, parseCreatorImportFile, sourceColumn } from "@/lib/creator-import";
 import { confirmAndBatchImport } from "@/lib/creator-import";
 import { insertCreatorCrmRows } from "@/lib/creator-crm-supabase";
 import type { CreatorRecord, ImportClassification, ImportPreview, ImportResult } from "@/lib/os-types";
@@ -217,6 +217,7 @@ export default function CreatorDatabasePage() {
     setImportResult(null);
     setImportPreview(null);
     setPreviewPage(0);
+    setPreviewFilter("ALL");
     if (!file) return;
     if (!auth.session?.user?.id) {
       setImportError("Sign in before preparing an import preview.");
@@ -473,33 +474,36 @@ export default function CreatorDatabasePage() {
             </div>
 
             <details className="rounded-xl border border-[#E5E7EB] bg-white p-3">
-              <summary className="cursor-pointer font-semibold">Field mapping preview</summary>
+              <summary className="cursor-pointer font-semibold">Field mapping preview (first row)</summary>
               <div className="mt-3 overflow-x-auto">
                 <table className="os-table min-w-[700px]">
                   <thead><tr><th>Source column</th><th>Destination field</th><th>Normalized sample</th></tr></thead>
                   <tbody>
                     {[
                       ["序号", "source_row_number (reference only)", importPreview.rows[0]?.sourceRowNumber],
-                      ["网红昵称", "name", importPreview.rows[0]?.creator.creatorName],
-                      ["网红性别", "gender", importPreview.rows[0]?.creator.gender],
-                      ["账号类型", "niche", importPreview.rows[0]?.creator.niche],
-                      ["主页链接", "profile_url", importPreview.rows[0]?.creator.profileLink],
-                      ["主页链接", "platform", importPreview.rows[0]?.creator.platform],
-                      ["主页链接", "handle", importPreview.rows[0]?.creator.handle],
-                      ["国家", "country", importPreview.rows[0]?.creator.country],
-                      ["粉丝量", "followers (bigint)", importPreview.rows[0]?.creator.followers],
-                      ["合作型号", "target_product", importPreview.rows[0]?.creator.targetProduct],
-                      ["合作形式", "collaboration_type", importPreview.rows[0]?.creator.collaborationType],
-                      ["合作价格", "rate (text)", importPreview.rows[0]?.creator.rate],
-                      ["是否沟通", "contacted / status", importPreview.rows[0]?.creator.contacted],
-                      ["日期", "contact_date / last_contacted_at", importPreview.rows[0]?.creator.contactDate],
-                      ["备注", "note", importPreview.rows[0]?.creator.notes],
-                      ["联系方式", "email / contact_method / contact_details", importPreview.rows[0]?.creator.contactDetails],
-                      ["进度", "progress", importPreview.rows[0]?.creator.progress],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "name") ?? sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "handle"), "name", importPreview.rows[0]?.creator.creatorName],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "gender"), "gender", importPreview.rows[0]?.creator.gender],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "niche"), "niche", importPreview.rows[0]?.creator.niche],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "profile"), "profile_url", importPreview.rows[0]?.creator.profileLink],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "platform") ?? sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "profile"), "platform", importPreview.rows[0]?.creator.platform],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "handle") ?? sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "profile"), "handle", importPreview.rows[0]?.creator.handle],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "country"), "country", importPreview.rows[0]?.creator.country],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "followers"), "followers (bigint)", importPreview.rows[0]?.creator.followers],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "averageViews"), "average_views (bigint)", importPreview.rows[0]?.creator.averageViews],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "targetProduct"), "target_product", importPreview.rows[0]?.creator.targetProduct],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "collaborationType"), "collaboration_type", importPreview.rows[0]?.creator.collaborationType],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "rate"), "rate (text)", importPreview.rows[0]?.creator.rate],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "contacted"), "contacted / status", importPreview.rows[0]?.creator.contacted],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "contactDate"), "contact_date / last_contacted_at", importPreview.rows[0]?.creator.contactDate],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "note") ?? "Research evidence / 研究资料", "note", importPreview.rows[0]?.creator.notes],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "email") ?? sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "contact"), "email", importPreview.rows[0]?.creator.email],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "whatsapp") ?? sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "contact"), "whatsapp", importPreview.rows[0]?.creator.whatsapp],
+                      [[sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "contact"), sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "email"), sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "whatsapp")].filter(Boolean).join(" / "), "contact_method / contact_details", importPreview.rows[0]?.creator.contactDetails],
+                      [sourceColumn(importPreview.rows[0]?.sourceColumns ?? [], "progress"), "progress", importPreview.rows[0]?.creator.progress],
                       ["Sheet 名称", "source", importPreview.rows[0] ? `historical:${importPreview.rows[0].sheetName}` : ""],
                     ].map(([source, destination, sample], index) => (
                       <tr key={`${source}-${destination}-${index}`}>
-                        <td>{source}</td><td>{destination}</td><td>{sample === null || sample === undefined || sample === "" ? "—" : String(sample)}</td>
+                        <td>{source || "—"}</td><td>{destination}</td><td>{sample === null || sample === undefined || sample === "" ? "—" : String(sample)}</td>
                       </tr>
                     ))}
                   </tbody>

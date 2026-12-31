@@ -31,7 +31,58 @@ const headers = {
   note: "备注",
   contact: "联系方式",
   progress: "进度",
+  handle: "达人ID",
+  platform: "平台",
+  averageViews: "近10条短视频均播",
+  email: "商务邮箱",
+  whatsapp: "公开商务WhatsApp",
 } as const;
+
+const headerAliases: Partial<Record<keyof typeof headers, readonly string[]>> = {
+  name: ["达人昵称", "达人名称", "Creator Name", "Name"],
+  niche: ["达人分类", "Niche", "Creator Type"],
+  profile: ["Profile URL", "Profile Link"],
+  country: ["Country", "国家/地区"],
+  followers: ["Followers", "粉丝数"],
+  rate: ["公开报价", "Rate"],
+  handle: ["Handle", "Creator ID", "账号ID"],
+  platform: ["Platform"],
+  averageViews: ["Average Views", "均播", "平均播放量"],
+  email: ["Email", "邮箱"],
+  whatsapp: ["WhatsApp"],
+};
+
+function headerKey(value: string) {
+  return value.normalize("NFKC").trim().toLowerCase();
+}
+
+function aliasesFor(field: keyof typeof headers) {
+  return [headers[field], ...(headerAliases[field] ?? [])].map(headerKey);
+}
+
+export function sourceColumn(columns: readonly string[], field: keyof typeof headers) {
+  const aliases = aliasesFor(field);
+  return aliases.map((alias) => columns.find((column) => headerKey(column) === alias)).find(Boolean);
+}
+
+function isCreatorHeader(columns: string[]) {
+  return Boolean(columns.some((column) => headerKey(column) === headerKey(headers.name)) ||
+    (sourceColumn(columns, "name") && (sourceColumn(columns, "profile") || sourceColumn(columns, "platform") || sourceColumn(columns, "followers"))) ||
+    (sourceColumn(columns, "handle") && sourceColumn(columns, "platform")));
+}
+
+function isUnknown(value: string) {
+  return /^(?:unknown(?:\s|[（(]|$)|n\/a$|未知(?:\s|[（(]|$)|—$|-$)/i.test(value.trim());
+}
+
+function canonicalPlatform(value: string) {
+  const key = headerKey(value).replace(/[\s_-]/g, "");
+  if (key === "tiktok") return "TikTok";
+  if (key === "instagram" || key === "instagramreels" || key === "reels") return "Instagram";
+  if (key === "youtube" || key === "youtubeshorts") return "YouTube";
+  if (key === "facebook") return "Facebook";
+  return "";
+}
 
 export type CreatorImportInsert = {
   id: string;
@@ -139,13 +190,13 @@ function parseDelimited(text: string, delimiter = ",") {
 }
 
 function rowsFromGrid(grid: string[][], sheetName: string): ImportRow[] {
-  const headerIndex = grid.findIndex((row) => row.some((cell) => cell.trim() === headers.name));
+  const headerIndex = grid.findIndex(isCreatorHeader);
   if (headerIndex < 0) return [];
   const headerRow = grid[headerIndex].map((header) => header.trim());
   const results: ImportRow[] = [];
   for (let rowIndex = headerIndex + 1; rowIndex < grid.length; rowIndex += 1) {
-    const values = Object.fromEntries(headerRow.map((header, index) => [header, grid[rowIndex][index] ?? ""]));
-    if (Object.values(values).every((value) => !value.trim()) || values[headers.name] === "序号") continue;
+    const values = Object.fromEntries(headerRow.flatMap((header, index) => header ? [[header, grid[rowIndex][index] ?? ""]] : []));
+    if (Object.values(values).every((value) => !value.trim()) || values[sourceColumn(headerRow, "name") ?? ""] === "序号" || (headerRow.filter(Boolean).length > 1 && headerRow.filter(Boolean).every((header) => headerKey(values[header]) === headerKey(header)))) continue;
     results.push({ sheetName, rowNumber: rowIndex + 1, values });
   }
   return results;
@@ -169,9 +220,10 @@ export async function parseCreatorImportFile(fileName: string, bytes: ArrayBuffe
       let profileColumn = 0;
       sheet.eachRow({ includeEmpty: true }, (row, rowNumber) => {
         const values = Array.from({ length: row.cellCount }, (_, index) => toCellString(row.getCell(index + 1).value));
-        if (headerRowNumber === 0 && values.some((value) => value.trim() === headers.name)) {
+        if (headerRowNumber === 0 && isCreatorHeader(values)) {
           headerRowNumber = rowNumber;
-          profileColumn = values.findIndex((value) => value.trim() === headers.profile) + 1;
+          const profileHeader = sourceColumn(values, "profile");
+          profileColumn = profileHeader ? values.indexOf(profileHeader) + 1 : 0;
         }
       });
       sheet.eachRow({ includeEmpty: true }, (row, rowNumber) => {
@@ -187,6 +239,7 @@ export async function parseCreatorImportFile(fileName: string, bytes: ArrayBuffe
   } else {
     throw new Error("Choose a .csv or .xlsx file.");
   }
+  if (!rows.length) throw new Error("No creator rows found. Use a sheet with 网红昵称 (Creator Name), or 平台 (Platform) and 达人ID (Handle), followed by data rows.");
   if (rows.length > MAX_IMPORT_ROWS) throw new Error(`Import exceeds the ${MAX_IMPORT_ROWS.toLocaleString()} row limit.`);
   const fileIdentity = await fileIdentityForBytes(bytes);
   return rows.map((row) => ({ ...row, fileIdentity }));
@@ -277,22 +330,62 @@ function parseHistoricalDate(value: string) {
 }
 
 export function normalizeCreatorImportRow(row: ImportRow) {
-  const get = (key: keyof typeof headers) => row.values[headers[key]]?.normalize("NFKC").trim() ?? "";
-  const profile = normalizeProfileUrl(get("profile"));
-  const contact = parseContact(get("contact"));
-  const followerResult = normalizeFollowers(get("followers"));
+  const columns = Object.keys(row.values);
+  const get = (key: keyof typeof headers) => row.values[sourceColumn(columns, key) ?? ""]?.normalize("NFKC").trim() ?? "";
+  const rawProfile = get("profile");
+  const profile = normalizeProfileUrl(isUnknown(rawProfile) ? "" : rawProfile);
+  const explicitPlatform = canonicalPlatform(get("platform"));
+  const rawHandle = get("handle");
+  const explicitHandle = !isUnknown(rawHandle) && /^@?[a-z0-9_.-]+$/i.test(rawHandle) ? rawHandle.replace(/^@/, "").toLowerCase() : "";
+  const platform = profile.platform || explicitPlatform;
+  const handle = profile.handle || explicitHandle;
+  const name = get("name") || (explicitHandle ? rawHandle : "");
+  const notes = [get("note")];
+  const keepEvidence = (key: string, value: string) => { if (value) notes.push(key + ": " + value); };
+  const rawFollowers = get("followers");
+  const rawViews = get("averageViews");
+  const cleanMetric = (value: string) => isUnknown(value) || /\bclaimed\b/i.test(value) ? "" : value;
+  const followerResult = normalizeFollowers(cleanMetric(rawFollowers));
+  const viewsResult = normalizeFollowers(cleanMetric(rawViews));
+  const contactDetails = [get("contact"), get("email"), get("whatsapp") && !isUnknown(get("whatsapp")) ? "WhatsApp: " + get("whatsapp") : ""]
+    .filter((value) => value && !isUnknown(value)).join("; ");
+  const contact = parseContact(contactDetails);
+  const country = get("country");
+  const countryValue = isUnknown(country) ? "" : /^(?:美国|United States|US|USA)(?:\s*(?:claimed|[（(])|$)/i.test(country) ? "US" : country;
   const contactedResult = parseContacted(get("contacted"));
   const date = parseHistoricalDate(get("contactDate"));
   const errors: ImportValidationError[] = [];
   const addError = (severity: ImportValidationError["severity"], code: string, message: string, field?: string) =>
     errors.push({ severity, code, message, field, sheetName: row.sheetName, rowNumber: row.rowNumber });
 
+  if (rawProfile && isUnknown(rawProfile)) {
+    keepEvidence("主页链接（待核验）", rawProfile);
+    addError("warning", "unverified_profile_url", "Profile URL is unavailable; verify the account before outreach.", "profile_url");
+  }
+  if (rawFollowers && !cleanMetric(rawFollowers)) {
+    keepEvidence("粉丝量（待核验）", rawFollowers);
+    addError("warning", "unverified_followers", "Follower count is unverified; left blank.", "followers");
+  }
+  if (rawViews && !cleanMetric(rawViews)) keepEvidence("均播（待核验）", rawViews);
+  if (viewsResult.error) {
+    keepEvidence("均播（待核验）", rawViews);
+    addError("warning", "invalid_average_views", viewsResult.error, "averageViews");
+  }
+  if (countryValue !== country) keepEvidence("国家（原始值）", country);
+  if (get("rate") && isUnknown(get("rate"))) keepEvidence("公开报价（待核验）", get("rate"));
+  for (const column of ["近10条中位播放", "均播样本明细", "最近发布时间", "历史APP合作案例", "案例链接", "建议植入场景", "推荐等级", "数据来源", "核查日期"]) {
+    keepEvidence(column, row.values[column] ?? "");
+  }
+  if (explicitPlatform && profile.platform && explicitPlatform !== profile.platform) addError("error", "platform_mismatch", "Provided platform conflicts with the profile URL.", "platform");
+  if (explicitHandle && profile.handle && explicitHandle !== profile.handle) addError("error", "handle_mismatch", "Provided handle conflicts with the profile URL.", "handle");
+  if (rawHandle && !profile.platform && !explicitPlatform) addError("error", "missing_handle_platform", "A handle without a supported platform cannot be safely deduplicated.", "platform");
+  if (rawHandle && !explicitHandle && !isUnknown(rawHandle)) addError("warning", "unparsed_handle", "Provided handle could not be safely normalized.", "handle");
   if (followerResult.error) addError("error", "invalid_followers", followerResult.error, "followers");
   if (profile.url === "!invalid") addError("error", "invalid_profile_url", "Profile URL is not valid.", "profile_url");
-  if (get("name") === "序号" || (!get("name") && !profile.handle && !profile.url)) {
+  if (name === "序号" || (!name && !handle && !profile.url)) {
     addError("error", "missing_identity", "Creator name or a valid profile URL is required.", "creatorName");
   }
-  if (get("profile") && !profile.platform) {
+  if (rawProfile && !isUnknown(rawProfile) && !profile.platform) {
     addError("warning", "unknown_platform", "Platform could not be reliably identified from the profile URL.", "platform");
   }
   if (!get("contacted")) addError("warning", "missing_contact_status", "Contact status is blank.", "contacted");
@@ -301,21 +394,21 @@ export function normalizeCreatorImportRow(row: ImportRow) {
   if (contact.method === "unclassified") addError("warning", "unclassified_contact", "Contact value was retained but its method could not be identified.", "contactMethod");
 
   const creator: NormalizedCreator = {
-    creatorName: get("name"), gender: get("gender"),
-    handle: profile.handle, platform: profile.platform, profileLink: profile.url === "!invalid" ? get("profile") : profile.url,
-    country: get("country"), language: "", niche: get("niche"), keyword: "",
-    followers: followerResult.value, averageViews: null, engagementRate: null,
-    email: contact.email, contactMethod: contact.method, contactDetails: get("contact"), contacted: contactedResult.value,
+    creatorName: name, gender: get("gender"),
+    handle, platform, profileLink: profile.url === "!invalid" ? get("profile") : profile.url,
+    country: countryValue, language: "", niche: get("niche"), keyword: "",
+    followers: followerResult.value, averageViews: viewsResult.value, engagementRate: null,
+    email: contact.email, contactMethod: contact.method, contactDetails, contacted: contactedResult.value,
     contactDate: date || "", progress: get("progress"), whatsapp: contact.whatsapp,
     instagram: profile.platform === "Instagram" ? profile.url : "",
     tiktok: profile.platform === "TikTok" ? profile.url : "",
     youtube: profile.platform === "YouTube" ? profile.url : "",
     facebook: profile.platform === "Facebook" ? profile.url : "",
-    status: contactedResult.value ? "contacted" : "new", rate: get("rate"),
+    status: contactedResult.value ? "contacted" : "new", rate: isUnknown(get("rate")) ? "" : get("rate"),
     targetProduct: get("targetProduct"), collaborationType: get("collaborationType"),
-    nextStep: "", lastContact: date || "", followUpDate: "", notes: get("note"),
+    nextStep: "", lastContact: date || "", followUpDate: "", notes: notes.filter(Boolean).join("\n"),
     source: `historical:${row.sheetName}`, sourceRowNumber: row.rowNumber,
-    normalizedPlatform: profile.platform.toLowerCase(), normalizedHandle: profile.handle,
+    normalizedPlatform: platform.toLowerCase(), normalizedHandle: handle,
     normalizedProfileUrl: profile.url === "!invalid" ? "" : profile.url,
     normalizedEmail: contact.email,
   };
@@ -325,7 +418,7 @@ export function normalizeCreatorImportRow(row: ImportRow) {
 function normalizedExisting(record: CreatorDuplicateCandidate) {
   const profile = normalizeProfileUrl(record.profileLink ?? "");
   return {
-    platform: (record.platform || profile.platform).normalize("NFKC").trim().toLowerCase(),
+    platform: (canonicalPlatform(record.platform ?? "") || record.platform || profile.platform).normalize("NFKC").trim().toLowerCase(),
     handle: (record.handle || profile.handle).normalize("NFKC").replace(/^@/, "").trim().toLowerCase(),
     profileUrl: profile.url === "!invalid" ? "" : profile.url,
     email: (record.email ?? "").trim().toLowerCase(),
@@ -392,6 +485,7 @@ export function dryRunCreatorImport(
     return {
       sheetName: row.sheetName,
       sourceRowNumber: row.rowNumber,
+      sourceColumns: Object.keys(row.values),
       alreadyImported: alreadyImportedRows.has(`${row.sheetName}\u0000${row.rowNumber}`),
       creator: normalized.creator,
       classification: normalized.errors.some((error) => error.severity === "error") ? "INVALID" : "NEW",

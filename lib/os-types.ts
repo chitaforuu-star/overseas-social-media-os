@@ -114,6 +114,7 @@ export type ImportPreviewRow = {
   sheetName: string;
   sourceRowNumber: number;
   alreadyImported?: boolean;
+  sourceColumns?: string[];
   creator: NormalizedCreator;
   classification: ImportClassification;
   validationErrors: ImportValidationError[];
