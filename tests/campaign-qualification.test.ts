@@ -1,0 +1,10 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { defaultQualification, marketQuotas, parseQualification, qualify, type QualificationSignals } from "../lib/campaign-qualification";
+const config = parseQualification({...defaultQualification(["A","B","C"]),dailyCandidates:151,dailyOutreach:50});
+const signals: QualificationSignals = {market:true,platform:true,topic:true,followers:10000,views:3000,commerce:true,duplicate:false,alreadyContacted:false,sharedEmail:false,hasContact:true,scores:{content:90,commerce:90,views:90,audience:90,quality:90}};
+test("integer allocation matches target",()=>assert.equal(marketQuotas(config).reduce((n,m)=>n+m.count,0),151));
+test("bad weights and quota reject",()=>{assert.throws(()=>parseQualification({...config,markets:[{name:"A",weight:99,tone:""}]}));assert.throws(()=>parseQualification({...config,dailyOutreach:152}));});
+test("hard rejection takes priority; unknown evidence pending",()=>{const c={...config,commerceEvidenceRequired:true};assert.equal(qualify(c,{...signals,commerce:false}).grade,"Rejected");assert.equal(qualify(c,{...signals,commerce:null}).grade,"Pending");assert.equal(qualify(c,{...signals,views:null}).grade,"Pending");});
+test("contact blocks independent of value and always approval",()=>{const q=qualify(config,{...signals,sharedEmail:true});assert.equal(q.grade,"A");assert.deepEqual(q.contactBlocks,["shared_email"]);assert.equal(q.requiresHumanApproval,true);});
+test("duplicates rejected, missing score pending",()=>{assert.equal(qualify(config,{...signals,duplicate:true}).grade,"Rejected");assert.equal(qualify(config,{...signals,scores:{}}).grade,"Pending");});
