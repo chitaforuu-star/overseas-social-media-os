@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { CampaignQualificationSettings } from "@/components/os/campaign-qualification-settings";
 import { AppButton } from "@/components/os/ui/app-button";
 import { AppInput } from "@/components/os/ui/app-input";
 import { AppSelect } from "@/components/os/ui/app-select";
@@ -76,6 +77,7 @@ export function CampaignMatching({ owner, campaignId, markets, linked, reload }:
 
   return <WorkspacePanel title={t("Creator Matching", "达人匹配")}>
     <div className="workspace-panel-body space-y-3">
+      <CampaignQualificationSettings key={owner + ":" + campaignId} owner={owner} campaignId={campaignId} markets={markets} />
       <div className="grid gap-2 sm:grid-cols-3">
         <label>{t("Preset name", "方案名称")}<AppInput maxLength={120} value={presetName} onChange={(event) => setPresetName(event.target.value)} /></label>
         <AppButton className="self-end" disabled={pending || !presetName.trim()} onClick={() => void presetAction(async () => {
